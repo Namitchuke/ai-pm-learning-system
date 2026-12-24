@@ -5,7 +5,7 @@
     "main": "server/index.js",
     "scripts": {
         "start": "node server/index.js",
-        "test": "node --test tests/node/api.test.js",
+        "test": "node --test tests/node/*.test.js",
         "seed": "node server/scripts/seed.js",
         "test-users": "node server/scripts/create-test-users.js",
         "promote-admin": "node server/scripts/promote-admin.js"

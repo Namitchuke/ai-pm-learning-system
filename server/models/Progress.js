@@ -4,6 +4,7 @@ const progressSchema = new mongoose.Schema({
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
     startDate: { type: String, default: '' },
     weekOffset: { type: Number, default: 0 },
+    learned: { type: mongoose.Schema.Types.Mixed, default: {} }, // weeks whose study guide is read: { w1: true }
     items: { type: mongoose.Schema.Types.Mixed, default: {} },
     artifacts: { type: mongoose.Schema.Types.Mixed, default: {} },
     quizAnswers: { type: mongoose.Schema.Types.Mixed, default: {} },

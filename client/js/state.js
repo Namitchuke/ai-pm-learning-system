@@ -17,7 +17,7 @@
 
     function defaults() {
         return {
-            startDate: '', weekOffset: 0,
+            startDate: '', weekOffset: 0, learned: {},
             items: {}, artifacts: {}, quizAnswers: {}, skillLevels: {}, skillQuizAnswers: {},
             weeklyMetrics: {}, overallMetrics: { cases: 0, apps: 0, mocks: 0 },
             decisionLogs: [], expanded: {}, casesCompleted: {}, mocksDone: {},
@@ -50,7 +50,7 @@
     const CLEANERS = {
         startDate: v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v)) ? v : ''),
         weekOffset: v => (Number.isInteger(v) && Math.abs(v) <= 1000 ? v : 0),
-        items: flags, artifacts: flags, skillLevels: flags, casesCompleted: flags, mocksDone: flags, expanded: flags,
+        learned: flags, items: flags, artifacts: flags, skillLevels: flags, casesCompleted: flags, mocksDone: flags, expanded: flags,
         quizAnswers: answers, skillQuizAnswers: answers,
         weeklyMetrics: v => {
             const out = {};
@@ -108,8 +108,9 @@
     }
 
     // Keys used since the first release; changing them would lose people's ticks
-    const mockKey = q => 'mock_' + String(q).substring(0, 40).replace(/[^a-zA-Z0-9]/g, '_');
-    const caseKey = t => 'case_' + t;
+    // A reworded question keeps its first wording in `was`, so ticks stay with it
+    const mockKey = m => 'mock_' + String(m.was || m.q).substring(0, 40).replace(/[^a-zA-Z0-9]/g, '_');
+    const caseKey = c => 'case_' + (c.was || c.title);
     const itemKey = (p, w, i) => `p${p}w${w}i${i}`;
     const quizKey = (p, w, i) => `q${p}${w}${i}`;
 

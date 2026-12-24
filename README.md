@@ -58,6 +58,8 @@ The learner and admin website is `server/` + `client/`: `npm install && npm star
 
 - `GET /api/ping` is a health check that does not touch the database.
 - Curriculum text lives in `client/data.js` and `server/content/answers.json`. The server copies changes into the database at startup and leaves anything edited in the admin page alone.
+- To bring facts and links up to date every few months, use the prompt in `docs/CONTENT_REFRESH_PROMPT.md`.
+- `npm test` also checks the curriculum. Without `TEST_MONGODB_URI` it runs only those checks.
 - In-app explanations (tips, question types, word list) are in `client/js/tips.js`.
 - `client/js/state.js` defines what can be saved for a learner. The browser and the API share it.
 - `npm run promote-admin <email>` makes someone an admin. After that, use the admin page.

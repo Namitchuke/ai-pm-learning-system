@@ -93,9 +93,9 @@ test('api', { skip: !BASE && 'TEST_MONGODB_URI is not set' }, async t => {
     });
     await t.test('progress keeps known fields and types only, and is private to its owner', async () => {
         const a = await learner(), b = await learner();
-        await a.call('PUT', '/api/progress', { userId: b.id, items: { p0w0i0: true, p0w0i1: 'yes' }, weeklyMetrics: { w1: { cases: '<img src=x onerror=alert(1)>', reading: 2 } }, overallMetrics: { cases: 3 }, decisionLogs: [{ cat: '<b>', text: 'note' }], mocksDone: { mock_a: true }, hack: 1 });
+        await a.call('PUT', '/api/progress', { userId: b.id, learned: { w1: true, w2: 1 }, items: { p0w0i0: true, p0w0i1: 'yes' }, weeklyMetrics: { w1: { cases: '<img src=x onerror=alert(1)>', reading: 2 } }, overallMetrics: { cases: 3 }, decisionLogs: [{ cat: '<b>', text: 'note' }], mocksDone: { mock_a: true }, hack: 1 });
         const p = (await a.call('GET', '/api/progress')).data;
-        assert.deepEqual(p.items, { p0w0i0: true }); assert.deepEqual(p.weeklyMetrics.w1, { cases: 0, reading: 2, mocks: 0 });
+        assert.deepEqual(p.items, { p0w0i0: true }); assert.deepEqual(p.learned, { w1: true }); assert.deepEqual(p.weeklyMetrics.w1, { cases: 0, reading: 2, mocks: 0 });
         assert.equal(p.decisionLogs[0].cat, 'Technical'); assert.equal(p.hack, undefined);
         await a.call('PUT', '/api/progress', { startDate: '2026-01-05' });
         assert.deepEqual((await a.call('GET', '/api/progress')).data.mocksDone, { mock_a: true }, 'a partial save must not clear other fields');
@@ -179,6 +179,29 @@ test('api', { skip: !BASE && 'TEST_MONGODB_URI is not set' }, async t => {
         await stop(); await start();
         assert.equal((await cs.findOne({ _id: one._id })).hint, '', 'the startup sync keeps an edited item as it is');
         assert.equal(Object.keys((await db.collection('skillquizzes').findOne({ skillId: 'rag' })).levels).length, 3, 'old quizzes are replaced');
+    });
+    await t.test('new wording in the repo reaches the database; admin edits, deletions and ticks are safe', async () => {
+        const ms = db.collection('mockinterviews'), l = await learner(), v = async () => (await l.call('GET', '/api/start')).data.contentVersion;
+        const reworded = await ms.findOne({ was: { $exists: true } }), [edited, gone, renamed] = await ms.find({ was: { $exists: false } }).limit(3).toArray();
+        const count = await ms.countDocuments();
+        // As an older version of the site left it
+        await ms.updateOne({ _id: reworded._id }, { $set: { q: reworded.was, solution: 'old answer', flow: 'old' }, $unset: { was: '' } });
+        await db.collection('phases').updateOne({ phaseIndex: 0 }, { $set: { name: 'old name', 'weeks.0.items.0.text': 'old task' } });
+        await boss.call('PUT', `/admin/content/interviews/${edited._id}`, { solution: 'my own answer' });
+        const r = (await boss.call('PUT', `/admin/content/interviews/${renamed._id}`, { q: 'A new name' })).data;
+        assert.equal(r.was, renamed.q, 'the first wording is kept, because ticks are saved under it');
+        assert.equal((await boss.call('PUT', `/admin/content/interviews/${renamed._id}`, { q: edited.q })).status, 400, 'two questions cannot share a name');
+        await boss.call('DELETE', `/admin/content/interviews/${gone._id}`);
+        await stop(); await start();
+        const now = await ms.findOne({ _id: reworded._id });
+        assert.deepEqual([now.q, now.was, now.solution, now.flow], [reworded.q, reworded.was, reworded.solution, reworded.flow]);
+        assert.equal((await ms.findOne({ _id: edited._id })).solution, 'my own answer');
+        assert.equal((await ms.findOne({ _id: renamed._id })).q, 'A new name');
+        assert.equal(await ms.countDocuments(), count - 1, 'nothing comes back or is added twice');
+        const p = await db.collection('phases').findOne({ phaseIndex: 0 });
+        assert.notEqual(p.name, 'old name'); assert.notEqual(p.weeks[0].items[0].text, 'old task'); assert.ok(p.weeks[0].quiz[0].why);
+        const before = await v(); await stop(); await start();
+        assert.equal(await v(), before, 'a restart alone does not make every browser download it all again');
     });
     await t.test('Google sign-in cannot be used to keep a planted password', async () => {
         const squatter = await learner();

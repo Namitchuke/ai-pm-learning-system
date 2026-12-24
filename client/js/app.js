@@ -13,6 +13,9 @@
     const opened = new Set();       // expanded questions and answers, for this visit only
     const PAGE = 20;
     const limit = { interviews: PAGE, cases: PAGE };
+    const search = { interviews: '', cases: '' };
+    let showFilters = false;        // phones hide the filters until asked
+    let target = null;              // element to show once the next view is drawn
 
     // ---------- Saving ----------
     // Only fields that changed are sent, so a second device does not overwrite the rest.
@@ -98,8 +101,8 @@
         const parts = [
             ['Weekly tasks', overall().pct, .30], ['Skill checks', skillPct(), .25],
             ['Portfolio', pct(count(S.artifacts), ARTIFACTS.length), .15],
-            ['Cases', Math.min(100, pct(S.overallMetrics.cases, 30)), .15],
-            ['Mock interviews', Math.min(100, pct(S.overallMetrics.mocks, 5)), .15]
+            ['Case studies', Math.min(100, pct(S.overallMetrics.cases, 30)), .15],
+            ['Interview questions', Math.min(100, pct(S.overallMetrics.mocks, 30)), .15]
         ];
         return { parts, score: Math.round(parts.reduce((n, [, v, k]) => n + v * k, 0)) };
     }
@@ -147,11 +150,17 @@
         }).join('')}
             ${done && q.why ? `<p class="why">${esc(q.why)}</p>` : ''}</fieldset>`;
     }
+    /** "1. One. 2. Two." on a single line becomes one line for each number. */
+    function numbered(line) {
+        const out = [];
+        for (let n = 2, i; line.startsWith(`${n - 1}. `) && (i = line.indexOf(` ${n}. `)) > 0; n++) { out.push(line.slice(0, i)); line = line.slice(i + 1); }
+        return [...out, line];
+    }
     /** "1. Users: ..." lines become a numbered list with the label in bold. */
     function answerText(text) {
         const out = []; let list = [];
         const close = () => { if (list.length) out.push(`<ol>${list.join('')}</ol>`); list = []; };
-        for (const line of String(text).split('\n').map(x => x.trim()).filter(Boolean)) {
+        for (const line of String(text).split('\n').flatMap(numbered).map(x => x.trim()).filter(Boolean)) {
             const m = line.match(/^\d+\.\s+(.*)$/);
             if (!m) { close(); out.push(`<p>${esc(line)}</p>`); continue; }
             const l = m[1].match(/^([^:.]{2,45}):\s+(.*)$/);
@@ -162,16 +171,67 @@
     }
 
     // ---------- This week ----------
+    /** Two interview questions and one case for each week, picked once. No question comes up twice. */
+    let plan = null;
+    function picks(w) {
+        if (!plan) {
+            const used = new Set(), levels = ['Easy', 'Medium', 'Hard'];
+            const take = (id, cat, week, n) => {
+                const want = week <= 8 ? 0 : week <= 16 ? 1 : 2, b = BANKS[id];
+                const far = m => Math.abs(rank(levels, m.level) - want) + (m.cat === cat ? 0 : 10);
+                return b.items().filter(m => !used.has(b.key(m))).sort((x, y) => far(x) - far(y)).slice(0, n)
+                    .map(m => { used.add(b.key(m)); return { id, m, key: b.key(m) }; });
+            };
+            plan = WEEK_PRACTICE.map((p, i) => [...take('interviews', p.mock, i + 1, 2), ...take('cases', p.case, i + 1, 1)]);
+        }
+        return plan[w - 1] || [];
+    }
+    const pickDone = x => !!BANKS[x.id].done()[x.key];
+    const pickRow = x => `<li class="${pickDone(x) ? 'done' : ''}"><button type="button" class="pick" data-act="openItem" data-bank="${x.id}" data-key="${esc(x.key)}">
+        <span class="pick-title">${esc(BANKS[x.id].title(x.m))}</span><span class="meta">${x.id === 'cases' ? 'Case study' : 'Interview question'}, ${esc(x.m.cat)}, ${esc(x.m.level)}</span></button><span class="state">${pickDone(x) ? 'Done' : ''}</span></li>`;
+
+    /** Where someone is in a week. Starting the tasks or the quiz counts as having read the guide. */
+    function progressOf(w) {
+        const i = at(w), quiz = weekOf(w).quiz || [], t = weekTasks(w), p = picks(w);
+        const answered = quiz.filter((_, n) => S.quizAnswers[L.quizKey(i.p, i.w, n)] !== undefined).length;
+        return [
+            { id: 'stepLearn', name: 'Learn', done: S.learned['w' + w] || t.done || answered ? 1 : 0, all: 1 },
+            { id: 'stepDo', name: 'Do', done: t.done, all: t.all },
+            { id: 'stepCheck', name: 'Check', done: answered, all: quiz.length },
+            { id: 'stepPractise', name: 'Practise', done: p.filter(pickDone).length, all: p.length }
+        ].filter(x => x.all);
+    }
+    function nextUp(w) {
+        const i = at(w), next = progressOf(w).find(x => x.done < x.all);
+        const button = (text, attrs) => `<button type="button" class="btn primary" id="nextBtn" ${attrs}>${text}</button>`;
+        if (!next) return w < L.TOTAL_WEEKS ? [`You have finished week ${w}`, button(`Go to week ${w + 1}`, `data-act="week" data-w="${w + 1}"`)] : ['You have finished the plan', button('See your progress', 'data-act="go" data-to="progress"')];
+        if (next.id === 'stepLearn') return ['Read this week\'s study guide', button('Start reading', 'data-act="jump" data-to="stepLearn"')];
+        if (next.id === 'stepDo') {
+            const n = weekOf(w).items.findIndex((_, k) => !S.items[L.itemKey(i.p, i.w, k)]);
+            return [weekOf(w).items[n].text, button('Go to this task', `data-act="jump" data-to="task-${n}"`)];
+        }
+        if (next.id === 'stepCheck') return [next.done ? 'Finish the quiz' : 'Take the quiz', button('Go to the quiz', 'data-act="jump" data-to="stepCheck"')];
+        const x = picks(w).find(y => !pickDone(y));
+        return [`Practise: ${BANKS[x.id].title(x.m)}`, button(x.id === 'cases' ? 'Open the case' : 'Open the question', `data-act="openItem" data-bank="${x.id}" data-key="${esc(x.key)}"`)];
+    }
+    function nextCard(w) {
+        const [text, button] = nextUp(w), steps = progressOf(w), cur = steps.findIndex(x => x.done < x.all);
+        return `<section class="next" id="nextCard"><div class="next-row"><div><h2 class="note">Your next step</h2><p class="next-text">${esc(text)}</p></div>${button}</div>
+            <ol class="stepper">${steps.map((x, n) => `<li class="${x.done >= x.all ? 'done' : n === cur ? 'cur' : ''}"><button type="button" data-act="jump" data-to="${x.id}"><b>${n + 1}. ${x.name}</b>
+                <span>${x.id === 'stepLearn' ? (x.done ? 'Read' : 'Not read yet') : `${x.done} of ${x.all} done`}</span></button></li>`).join('')}</ol></section>`;
+    }
+
     function viewWeek() {
-        const w = shownWeek, now = nowWeek(), i = at(w), week = weekOf(w), t = weekTasks(w);
+        const w = shownWeek, now = nowWeek(), i = at(w), week = weekOf(w);
         const key = n => L.itemKey(i.p, i.w, n);
         const quiz = week.quiz || [], qk = n => L.quizKey(i.p, i.w, n);
         const answered = quiz.filter((_, n) => S.quizAnswers[qk(n)] !== undefined).length;
         const right = quiz.filter((q, n) => S.quizAnswers[qk(n)] === q.answer).length;
         const early = S.startDate && L.daysSince(S.startDate) < 0;
+        const read = progressOf(w)[0].done, first = (week.resources || []).slice(0, 3), more = (week.resources || []).slice(3);
+        const check = WEEK_PRACTICE[w - 1], skill = SKILLS().find(s => s.id === check.skill);
 
-        return `${gettingStarted()}
-        <div class="week-top">
+        return `<div class="week-top">
             <div><p class="crumb">Phase ${i.p + 1} of ${PHASES.length}: ${esc(PHASES[i.p].name)}</p>${heading('h1', `Week ${w}: ${week.focus}`, 'plan')}</div>
             <div class="week-nav"><button type="button" class="btn" id="prevWeek" data-act="week" data-w="${w - 1}"${w === 1 ? ' disabled' : ''}>Previous</button>
                 <label class="sr" for="weekPick">Go to week</label>
@@ -180,19 +240,22 @@
         </div>
         ${w !== now ? `<div class="notice"><p>You are looking at week ${w}. Your plan is on week ${now}.</p><div><button type="button" class="btn" data-act="week" data-w="${now}">Back to week ${now}</button> <button type="button" class="btn" data-act="setNow" data-w="${w}">Make this my current week</button></div></div>` : ''}
         ${early ? `<div class="notice"><p>Your plan starts on ${esc(window.UI.fmtDate(S.startDate + 'T00:00'))}. You can look around or start early.</p></div>` : ''}
-        <div class="week-progress">${bar(pct(t.done, t.all), 'Tasks done this week')}<span>${t.done} of ${t.all} tasks done</span></div>
+        ${nextCard(w)}
 
         <section class="step" id="stepLearn"><div class="num" aria-hidden="true">1</div><div class="step-body">
             ${heading('h2', 'Learn', 'learn')}
             ${guide(week.guide)}
-            ${(week.resources || []).length ? `<h3>Read and watch</h3>${links(week.resources)}` : ''}
+            ${first.length ? `<h3>Start with these</h3>${links(first)}` : ''}
+            ${more.length ? `<details class="extra"><summary>If you have more time (${more.length})</summary>${links(more)}</details>` : ''}
+            <div class="step-end">${read ? '<p class="state">You have read this</p>' : `<button type="button" class="btn" id="readBtn" data-act="learned" data-w="${w}">I have read this</button>`}</div>
         </div></section>
 
         <section class="step" id="stepDo"><div class="num" aria-hidden="true">2</div><div class="step-body">
             ${heading('h2', 'Do', 'tasks')}
+            <p>Tick each task when it is finished.</p>
             <ul class="tasks">${week.items.map((it, n) => {
             const done = !!S.items[key(n)];
-            return `<li class="${done ? 'done' : ''}"><input type="checkbox" id="t-${key(n)}" data-change="task" data-key="${key(n)}"${done ? ' checked' : ''}>
+            return `<li class="${done ? 'done' : ''}" id="task-${n}"><input type="checkbox" id="t-${key(n)}" data-change="task" data-key="${key(n)}"${done ? ' checked' : ''}>
                 <div><label for="t-${key(n)}">${esc(it.text)}</label>${done ? '' : `<p>${esc(it.detail)}</p><p class="done-when"><b>Done when:</b> ${esc(it.done_when)}</p>`}</div></li>`;
         }).join('')}</ul>
         </div></section>
@@ -204,9 +267,13 @@
                 <button type="button" class="btn" data-act="quizReset">Clear answers</button></div>` : ''}
         </div></section>` : ''}
 
-        <section class="step" id="stepLog"><div class="num" aria-hidden="true">${quiz.length ? 4 : 3}</div><div class="step-body">
+        <section class="step" id="stepPractise"><div class="num" aria-hidden="true">${quiz.length ? 4 : 3}</div><div class="step-body">
             ${heading('h2', 'Practise', 'log')}
-            <p>Pick a <a href="#interviews">mock interview question</a> or a <a href="#cases">case study</a>, then log what you did.</p>
+            <p>Two interview questions and one case that fit this week. Each one has a hint and a model answer.</p>
+            <ul class="picks">${picks(w).map(pickRow).join('')}</ul>
+            <p>Want more? See all <a href="#interviews">interview questions</a> and <a href="#cases">cases</a>${skill ? `, or take the skill check <button type="button" class="link" data-act="openSkill" data-id="${skill.id}" data-lv="${check.level}">${esc(skill.name)}, ${LEVEL_NAMES[check.level]}</button>` : ''}.</p>
+            <h3>Your practice this week</h3>
+            <p class="note">Questions and cases are counted when you tick them. Use + for practice you did somewhere else.</p>
             <ul class="counters">${WEEKLY_METRICS.map(m => counter(`wk-${m.key}`, m.label, weekly(w, m.key), 'weekly', m.key, `Goal: ${m.target} a week`)).join('')}</ul>
         </div></section>`;
     }
@@ -216,78 +283,78 @@
         <b>${Number(value)}</b><button type="button" class="btn sq" id="${id}-p" data-act="${act}" data-key="${key}" data-d="1" aria-label="One more: ${esc(label)}">+</button></span>
         ${note ? `<span class="note">${esc(note)}</span>` : ''}</li>`;
 
-    function gettingStarted() {
-        if (S.prefs.startHidden) return '';
-        const steps = [
-            ['Choose when you start', !!S.prefs.onboarded, ''],
-            ['Read this week\'s study guide', !!S.prefs.guideSeen, 'data-act="seenGuide"'],
-            ['Tick off your first task', count(S.items) > 0, 'data-act="jump" data-to="stepDo"'],
-            ['Answer one quiz question', Object.keys(S.quizAnswers).length > 0, 'data-act="jump" data-to="stepCheck"'],
-            ['Open the hint on a mock interview question', !!S.expanded.hintSeen, 'data-act="go" data-to="interviews"']
-        ];
-        const done = steps.filter(s => s[1]).length;
-        return `<section class="starter" id="starter"><div class="head"><h2>${done === steps.length ? 'You know your way around' : 'Getting started'}</h2><span class="note">${done} of ${steps.length}</span></div>
-            <ol>${steps.map(([t, ok, attr]) => `<li class="${ok ? 'done' : ''}">${ok || !attr ? esc(t) : `<button type="button" class="link" ${attr}>${esc(t)}</button>`}${ok ? '<span class="sr"> (done)</span>' : ''}</li>`).join('')}</ol>
-            <button type="button" class="btn" data-act="hideStarter">${done === steps.length ? 'Close' : 'Hide this list'}</button></section>`;
-    }
-
     // ---------- Interviews and cases ----------
     const BANKS = {
         interviews: {
-            items: () => MOCK_INTERVIEWS, filters: () => S.mockInterviewsState, done: () => S.mocksDone, metric: 'mocks',
-            key: m => L.mockKey(m.q), title: m => m.q, selects: [['co', 'Company'], ['cat', 'Type'], ['role', 'Role']], tip: 'interviews',
-            name: 'Mock interviews', verb: 'practised', meta: m => [m.co, m.cat, m.role]
+            id: 'interviews', items: () => MOCK_INTERVIEWS, filters: () => S.mockInterviewsState, done: () => S.mocksDone, metric: 'mocks',
+            key: L.mockKey, title: m => m.q, selects: [['co', 'Company'], ['cat', 'Type'], ['role', 'Role']], tip: 'interviews',
+            name: 'Interview questions', one: 'question', verb: 'practised', meta: m => [m.co, m.cat, m.role]
         },
         cases: {
-            items: () => MOCK_CASES, filters: () => S.casesState, done: () => S.casesCompleted, metric: 'cases',
-            key: c => L.caseKey(c.title), title: c => c.title, body: c => c.desc, selects: [['co', 'Company'], ['cat', 'Type']], tip: 'cases',
-            name: 'Case studies', verb: 'solved', meta: c => [c.co, c.cat]
+            id: 'cases', items: () => MOCK_CASES, filters: () => S.casesState, done: () => S.casesCompleted, metric: 'cases',
+            key: L.caseKey, title: c => c.title, body: c => c.desc, selects: [['co', 'Company'], ['cat', 'Type']], tip: 'cases',
+            name: 'Case studies', one: 'case', verb: 'solved', meta: c => [c.co, c.cat]
         }
     };
     const ROLES = ['APM', 'Product Analytics', 'PM', 'Senior PM', 'Director'];
     const rank = (list, v) => { const i = list.indexOf(v); return i < 0 ? 99 : i; };
     function matching(b) {
-        const f = b.filters(), done = b.done();
-        return b.items().filter(m => (f.co === 'All' || m.co === f.co) && (f.cat === 'All' || m.cat === f.cat) && (f.lv === 'All' || m.level === f.lv)
+        const f = b.filters(), done = b.done(), words = search[b.id].toLowerCase().split(/\s+/).filter(Boolean);
+        const found = m => { const text = [b.title(m), b.body && b.body(m), m.co, m.cat, m.role].join(' ').toLowerCase(); return words.every(x => text.includes(x)); };
+        return b.items().filter(m => found(m) && (f.co === 'All' || m.co === f.co) && (f.cat === 'All' || m.cat === f.cat) && (f.lv === 'All' || m.level === f.lv)
             && (!f.role || f.role === 'All' || m.role === f.role)
             && (f.status === 'All' || (f.status === 'Done') === !!done[b.key(m)]))
             .sort((a, z) => rank(ROLES, a.role) - rank(ROLES, z.role) || rank(['Easy', 'Medium', 'Hard'], a.level) - rank(['Easy', 'Medium', 'Hard'], z.level));
     }
+    const filterCount = b => Object.entries(b.filters()).filter(([k, v]) => k !== 'lv' && v !== 'All').length;
     function viewBank(id) {
-        const b = BANKS[id], f = b.filters(), list = matching(b), doneCount = b.items().filter(m => b.done()[b.key(m)]).length;
+        const b = BANKS[id], f = b.filters(), doneCount = b.items().filter(m => b.done()[b.key(m)]).length, n = filterCount(b);
         const values = k => ['All', ...new Set(b.items().map(m => m[k]).filter(Boolean))].sort((a, z) => (a === 'All' ? -1 : z === 'All' ? 1 : a.localeCompare(z)));
-        const filtered = Object.values(f).some(v => v !== 'All');
         return `${heading('h1', b.name, b.tip, `<span class="note push">${doneCount} of ${b.items().length} ${b.verb}</span>`)}
         <div class="filters">
-            <div class="seg" role="group" aria-label="Difficulty">${['All', 'Easy', 'Medium', 'Hard'].map(l => `<button type="button" id="${id}-lv-${l}" data-act="level" data-v="${l}" aria-pressed="${f.lv === l}">${l === 'All' ? 'Any level' : l}</button>`).join('')}</div>
+            <label class="find"><span>Search</span><input type="search" id="${id}-search" data-input="search" value="${esc(search[id])}" placeholder="A company or a word" autocomplete="off"></label>
+            <div class="seg" role="group" aria-label="Difficulty">${['All', 'Easy', 'Medium', 'Hard'].map(l => `<button type="button" id="${id}-lv-${l}" data-act="level" data-v="${l}" aria-pressed="${f.lv === l}">${l}</button>`).join('')}</div>
+            <button type="button" class="btn only-phone" id="filterBtn" data-act="filters" aria-expanded="${showFilters}" aria-controls="selects">Filters${n ? ` (${n})` : ''}</button>
+            <div class="selects${showFilters ? ' open' : ''}" id="selects">
             ${b.selects.map(([k, label]) => `<label><span>${label}</span><select id="${id}-${k}" data-change="filter" data-k="${k}">${values(k).map(v => `<option${f[k] === v ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`).join('')}
             <label><span>Status</span><select id="${id}-status" data-change="filter" data-k="status"><option value="All">All</option><option value="Not Done"${f.status === 'Not Done' ? ' selected' : ''}>To do</option><option value="Done"${f.status === 'Done' ? ' selected' : ''}>Done</option></select></label>
+            </div>
         </div>
         ${CATEGORY_NOTES[f.cat] ? `<div class="tip"><p><b>How to answer ${esc(f.cat)} questions.</b> ${esc(CATEGORY_NOTES[f.cat])}</p></div>` : ''}
-        <div class="list-top"><p>${list.length === 1 ? '1 question' : `${list.length} questions`}${filtered ? ' <button type="button" class="link" data-act="clearFilters">Clear filters</button>' : ''}</p>
+        <div id="bankList">${bankList(id)}</div>`;
+    }
+    function bankList(id) {
+        const b = BANKS[id], list = matching(b), now = nowWeek();
+        const filtered = search[id].trim() || Object.values(b.filters()).some(v => v !== 'All');
+        const todo = filtered ? [] : picks(now).filter(x => x.id === id && !pickDone(x));
+        return `${todo.length ? `<section class="suggested"><h2>Suggested for week ${now}</h2><ul class="picks">${todo.map(pickRow).join('')}</ul></section>` : ''}
+        <div class="list-top"><p role="status">${list.length} ${b.one}${list.length === 1 ? '' : 's'}${filtered ? ' <button type="button" class="link" data-act="clearFilters">Clear search and filters</button>' : ''}</p>
             <button type="button" class="btn" data-act="pick"${list.length ? '' : ' disabled'}>Pick one for me</button></div>
-        ${list.length ? `<ul class="bank">${list.slice(0, limit[id]).map(m => bankItem(b, m)).join('')}</ul>` : '<p class="empty">No questions match these filters.</p>'}
+        ${list.length ? `<ul class="bank">${list.slice(0, limit[id]).map(m => bankItem(b, m)).join('')}</ul>` : `<p class="empty">Nothing matches. Try another word or clear the filters.</p>`}
         ${list.length > limit[id] ? `<button type="button" class="btn more" data-act="more">Show ${Math.min(PAGE, list.length - limit[id])} more</button>` : ''}`;
     }
+    const safeId = key => key.replace(/[^a-zA-Z0-9_]/g, '_');
     function bankItem(b, m) {
-        const key = b.key(m), id = key.replace(/[^a-zA-Z0-9_]/g, '_'), done = !!b.done()[key], isOpen = opened.has(key);
+        const key = b.key(m), id = safeId(key), done = !!b.done()[key], isOpen = opened.has(key);
         const helps = [['hint', 'Hint', m.hint], ['flow', 'Approach', m.flow], ['solution', 'Model answer', m.solution]].filter(h => h[2]);
         const video = safeUrl(m.videoUrl);
-        return `<li class="${done ? 'done' : ''}" id="q-${id}"><input type="checkbox" id="c-${id}" data-change="bankDone" data-key="${esc(key)}"${done ? ' checked' : ''} aria-label="Done: ${esc(b.title(m))}">
-            <div><button type="button" class="q-title" id="o-${id}" data-act="openQ" data-key="${esc(key)}" aria-expanded="${isOpen}">${esc(b.title(m))}</button>
+        return `<li class="${done ? 'done' : ''}${isOpen ? ' open' : ''}" id="q-${id}"><input type="checkbox" id="c-${id}" data-change="bankDone" data-key="${esc(key)}"${done ? ' checked' : ''} aria-label="Done: ${esc(b.title(m))}">
+            <div><button type="button" class="q-title" id="o-${id}" data-act="openQ" data-key="${esc(key)}" aria-expanded="${isOpen}"><span>${esc(b.title(m))}</span><span class="cue">${isOpen ? 'Close' : 'Open'}</span></button>
             ${b.body ? `<p>${esc(b.body(m))}</p>` : ''}
             <p class="meta"><span class="lv ${esc(String(m.level).toLowerCase())}">${esc(m.level)}</span> ${b.meta(m).filter(Boolean).map(esc).join(', ')}</p>
             ${isOpen ? `<div class="help">
-                <p class="note">Try it yourself first, then open these in order.</p>
-                <div class="btns">${helps.map(([k, label]) => `<button type="button" class="btn" id="h-${id}-${k}" data-act="help" data-key="${esc(key)}" data-k="${k}" aria-expanded="${opened.has(key + k)}">${label}</button>`).join('')}
+                <p class="note">Try it yourself first. Then open these one at a time.</p>
+                <div class="btns">${helps.map(([k, label], n) => `<button type="button" class="btn" id="h-${id}-${k}" data-act="help" data-key="${esc(key)}" data-k="${k}" aria-expanded="${opened.has(key + k)}">${n + 1}. ${label}</button>`).join('')}
                 ${video ? `<a class="btn" href="${esc(video)}" target="_blank" rel="noopener noreferrer">Watch a walkthrough</a>` : ''}</div>
                 ${helps.filter(([k]) => opened.has(key + k)).map(([, label, text]) => `<div class="answer"><h3>${label}</h3>${answerText(text)}</div>`).join('')}
                 ${!helps.length && !video ? '<p>There is no written help for this one yet.</p>' : ''}
+                <button type="button" class="btn${done ? '' : ' primary'} mark-done" id="d-${id}" data-act="markDone" data-key="${esc(key)}">${done ? 'Mark as not done' : `Mark as ${b.verb}`}</button>
             </div>` : ''}</div></li>`;
     }
 
     // ---------- Skills ----------
     function viewSkills() {
+        const next = nextSkill(), nextName = next && SKILLS().find(s => s.id === next.id).name;
         const group = (title, skills) => `<h2>${title}</h2><ul class="skills">${skills.map(s => {
             const lvs = levelsOf(s.id), on = openSkill && openSkill.id === s.id;
             return `<li id="sk-${s.id}"><div class="sk-row"><div><h3>${esc(s.name)}</h3><p>${esc(SKILL_NOTES[s.id] || '')}</p></div>
@@ -295,6 +362,7 @@
                 ${on ? skillQuiz(s, openSkill.lv) : ''}</li>`;
         }).join('')}</ul>`;
         return `${heading('h1', 'Skills', 'skills', `<span class="note push">${SKILLS().reduce((n, s) => n + levelsOf(s.id).filter(lv => S.skillLevels[levelKey(s.id, lv)]).length, 0)} levels passed</span>`)}
+            ${next ? `<section class="next"><div class="next-row"><div><h2 class="note">Suggested next</h2><p class="next-text">${esc(nextName)}, ${LEVEL_NAMES[next.lv]}</p><p class="note">4 questions, about 3 minutes</p></div><button type="button" class="btn primary" data-act="openSkill" data-id="${next.id}" data-lv="${next.lv}">Start</button></div></section>` : ''}
             ${group('Product skills', CORE_SKILLS)}${group('AI skills', AI_SKILLS)}
             <section>${heading('h2', 'Portfolio', 'portfolio')}<ul class="tasks">${ARTIFACTS.map(a => `<li class="${S.artifacts[a.key] ? 'done' : ''}"><input type="checkbox" id="a-${a.key}" data-change="artifact" data-key="${a.key}"${S.artifacts[a.key] ? ' checked' : ''}><div><label for="a-${a.key}">${esc(a.label)}</label><p>${esc(ARTIFACT_NOTES[a.key] || '')}</p></div></li>`).join('')}</ul></section>
             <section>${heading('h2', 'Warm-up questions', 'warmup')}${INTERVIEW_BANK.map(q => `<details class="fold"><summary>${esc(q.q)} <span class="note">${esc(q.cat)}</span></summary><p>${esc(q.hint)}</p></details>`).join('')}</section>
@@ -303,6 +371,13 @@
                 <label class="grow"><span>What did you decide, and why?</span><textarea id="logText" rows="3" maxlength="4000" required></textarea></label><button class="btn primary">Add to log</button></form>
                 ${S.decisionLogs.length ? `<ul class="logs">${S.decisionLogs.map((l, i) => [l, i]).reverse().map(([l, i]) => `<li><p class="meta">${esc(l.cat)}, ${esc(l.time)} <button type="button" class="link" data-act="delLog" data-i="${i}">Delete</button></p><p>${esc(l.text)}</p></li>`).join('')}</ul>` : '<p class="empty">Nothing here yet. Add the first decision from a case study you solved.</p>'}</section>`;
     }
+    /** The checks from the weeks so far come first, then the rest of the plan, then higher levels. */
+    function nextSkill() {
+        const open = x => !S.skillLevels[levelKey(x.id, x.lv)] && levelsOf(x.id).includes(x.lv);
+        const planned = WEEK_PRACTICE.map(p => ({ id: p.skill, lv: p.level }));
+        const rest = [1, 2, 3].flatMap(lv => SKILLS().map(s => ({ id: s.id, lv })));
+        return [...planned, ...rest].find(open);
+    }
     function skillQuiz(s, lv) {
         const qs = SKILL_QUIZZES[s.id][lv], k = n => `${levelKey(s.id, lv)}_${n}`;
         const answered = qs.filter((_, n) => S.skillQuizAnswers[k(n)] !== undefined).length;
@@ -310,6 +385,7 @@
         const complete = answered === qs.length, passed = complete && pct(right, qs.length) >= 70;
         return `<div class="sk-quiz">${qs.map((q, n) => question(q, n, k(n), S.skillQuizAnswers[k(n)], 'skillAnswer')).join('')}
             ${complete ? `<div class="result"><p><b>${passed ? 'Passed.' : 'Not passed yet.'}</b> You got ${right} of ${qs.length}. ${passed ? '' : 'You need 70%. Read the explanations, then take it again.'}</p>
+            ${passed && levelsOf(s.id).includes(lv + 1) ? `<button type="button" class="btn primary" data-act="openSkill" data-id="${s.id}" data-lv="${lv + 1}">Next: ${LEVEL_NAMES[lv + 1]}</button>` : ''}
             <button type="button" class="btn" data-act="skillReset">Take it again</button></div>${passed ? '' : links(SKILL_RESOURCES[s.id])}` : ''}
             <button type="button" class="link" data-act="skillClose">Close</button></div>`;
     }
@@ -319,16 +395,16 @@
         const o = overall(), r = readiness(), now = nowWeek(), avg = quizAverage();
         const word = r.score >= 80 ? 'Strong. Apply to the roles you want most.' : r.score >= 60 ? 'Ready to start applying.' : r.score >= 30 ? 'Getting there. Keep up the weekly practice.' : 'Early days. Focus on this week.';
         const mocks = count(S.mocksDone), cases = count(S.casesCompleted);
-        const miles = [['First case solved', cases >= 1, '1 case study'], ['First mock interview', mocks >= 1, '1 mock question'], ['PRD written', !!S.artifacts.prd, 'The PRD in your portfolio'],
-        ['Phase 1 finished', phasePct(0) === 100, 'All tasks in weeks 1 to 4'], ['10 cases solved', cases >= 10, `${Math.min(cases, 10)} of 10`], ['10 mock interviews', mocks >= 10, `${Math.min(mocks, 10)} of 10`],
-        ['Halfway', [0, 1, 2].every(p => phasePct(p) === 100), 'All tasks in weeks 1 to 12'], ['20 mock interviews', mocks >= 20, `${Math.min(mocks, 20)} of 20`]];
+        const miles = [['First case solved', cases >= 1, '1 case study'], ['First interview question', mocks >= 1, '1 question'], ['PRD written', !!S.artifacts.prd, 'The PRD in your portfolio'],
+        ['Phase 1 finished', phasePct(0) === 100, 'All tasks in weeks 1 to 4'], ['10 cases solved', cases >= 10, `${Math.min(cases, 10)} of 10`], ['10 interview questions', mocks >= 10, `${Math.min(mocks, 10)} of 10`],
+        ['Halfway', [0, 1, 2].every(p => phasePct(p) === 100), 'All tasks in weeks 1 to 12'], ['20 interview questions', mocks >= 20, `${Math.min(mocks, 20)} of 20`]];
         return `<h1>Progress</h1>
         <div class="two"><section>${heading('h2', 'Overall', 'overall')}<p class="big">${o.pct}%</p>${bar(o.pct, 'Overall progress')}<p class="note">${o.done} of ${o.all} tasks done. You are on week ${now} of ${L.TOTAL_WEEKS}.</p></section>
         <section>${heading('h2', 'Interview readiness', 'readiness')}<p class="big">${r.score}%</p><p class="note">${word}</p>
             <dl class="parts">${r.parts.map(([n, v]) => `<div><dt>${n}</dt><dd>${bar(v, n)}<span>${v}%</span></dd></div>`).join('')}</dl></section></div>
         <section>${heading('h2', 'Roadmap', 'roadmap')}<ul class="road">${PHASES.map((ph, p) => `<li><h3>${p + 1}. ${esc(ph.name)} <span class="note">${phasePct(p)}%</span></h3><div class="weeks">${ph.weeks.map((wk, i) => { const w = p * 4 + i + 1, t = weekTasks(w), v = pct(t.done, t.all); return `<button type="button" data-act="openWeek" data-w="${w}" class="${w === now ? 'now' : ''}${v === 100 ? ' full' : ''}"><b>Week ${w}${w === now ? ', now' : ''}</b><span>${esc(wk.focus)}</span>${bar(v, `Week ${w}`)}</button>`; }).join('')}</div></li>`).join('')}</ul></section>
         <section>${heading('h2', 'Milestones', 'milestones')}<ul class="miles">${miles.map(([t, ok, note]) => `<li class="${ok ? 'done' : ''}"><b>${t}</b><span class="note">${ok ? 'Done' : esc(note)}</span></li>`).join('')}</ul></section>
-        <section>${heading('h2', 'Totals', 'totals')}<ul class="counters">${counter('tot-cases', 'Cases solved', S.overallMetrics.cases, 'total', 'cases')}${counter('tot-mocks', 'Mock interviews', S.overallMetrics.mocks, 'total', 'mocks')}${counter('tot-apps', 'Job applications', S.overallMetrics.apps, 'total', 'apps')}
+        <section>${heading('h2', 'Totals', 'totals')}<ul class="counters">${counter('tot-cases', 'Cases solved', S.overallMetrics.cases, 'total', 'cases')}${counter('tot-mocks', 'Interview questions', S.overallMetrics.mocks, 'total', 'mocks')}${counter('tot-apps', 'Job applications', S.overallMetrics.apps, 'total', 'apps')}
             <li><span class="c-label">Quiz average</span><span class="c-row"><b>${avg === null ? 'None yet' : avg + '%'}</b></span></li></ul></section>
         <section class="danger-zone"><h2>Start again</h2><p>Clears your tasks, quizzes, practice, notes and portfolio, and sets your start date to today.</p><button type="button" class="btn danger" data-act="reset">Clear all my progress</button></section>`;
     }
@@ -336,8 +412,8 @@
     // ---------- Library ----------
     function viewLibrary() {
         return `${heading('h1', 'Library', 'library')}
-        <section><h2>Every week, in one place</h2>${PHASES.map((ph, p) => `<details class="fold"><summary>Phase ${p + 1}: ${esc(ph.name)} <span class="note">Weeks ${p * 4 + 1} to ${p * 4 + 4}</span></summary>${ph.weeks.map((w, i) => `<div class="lib-week"><h3>Week ${p * 4 + i + 1}: ${esc(w.focus)}</h3>${guide(w.guide)}${links(w.resources)}</div>`).join('')}</details>`).join('')}</section>
-        <section><h2>Case study archives</h2>${links([{ title: 'Growth.Design: illustrated product psychology cases', url: 'https://growth.design/case-studies' }, { title: 'The Product Folks: teardowns of Indian startups', url: 'https://www.theproductfolks.com/teardowns' }, { title: 'Exponent: interview question database', url: 'https://www.tryexponent.com/questions' }])}</section>
+        <section><h2>Every week, in one place</h2>${PHASES.map((ph, p) => `<details class="fold"${p === at(nowWeek()).p ? ' open' : ''}><summary>Phase ${p + 1}: ${esc(ph.name)} <span class="note">Weeks ${p * 4 + 1} to ${p * 4 + 4}</span></summary>${ph.weeks.map((w, i) => `<div class="lib-week"><h3>Week ${p * 4 + i + 1}: ${esc(w.focus)}</h3>${guide(w.guide)}${links(w.resources)}</div>`).join('')}</details>`).join('')}</section>
+        <section><h2>Case study archives</h2>${links([{ title: 'Growth.Design: illustrated product psychology cases', url: 'https://growth.design/case-studies' }, { title: 'The Product Folks: teardowns of Indian startups', url: 'https://www.theproductfolks.com/product-teardowns' }, { title: 'Aced (formerly Exponent): interview question database', url: 'https://www.aced.io/questions' }])}</section>
         <section><h2>Books, channels and tools</h2><ul class="books">${RECOMMENDED_BOOKS.filter(b => safeUrl(b.url)).map(b => { const free = b.title.startsWith('[Free] '); return `<li><a href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">${esc(b.title.replace('[Free] ', ''))}</a>${free ? ' <span class="note">Free</span>' : ''}<p class="note">${esc(b.author)}</p><p>${esc(b.desc)}</p></li>`; }).join('')}</ul></section>`;
     }
 
@@ -348,7 +424,7 @@
         const folds = [...document.querySelectorAll('#view details')].map(d => d.open);
         const tips = [...document.querySelectorAll('#view .tip[id]')].map(t => [t.id, t.hidden]);
         $('view').innerHTML = DRAW[view]();
-        document.querySelectorAll('#view details').forEach((d, i) => { if (folds[i]) d.open = true; });
+        document.querySelectorAll('#view details').forEach((d, i) => { if (i in folds) d.open = folds[i]; });
         tips.forEach(([id, hidden]) => { const t = $(id); if (t) setTip(t, !hidden); });
         document.querySelectorAll('nav [data-view]').forEach(a => { if (a.dataset.view === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
         const el = focus && $(focus);
@@ -364,7 +440,11 @@
         $('view').innerHTML = '';           // a new view starts with its own folds and tips
         render();
         if (!keepScroll) window.scrollTo(0, 0);
-        document.title = { week: 'This week', interviews: 'Mock interviews', cases: 'Case studies', skills: 'Skills', progress: 'Progress', library: 'Library' }[view] + ' | AI PM Learning System';
+        if (target) {
+            const { show, focus } = target; target = null;
+            if ($(show)) { $(show).scrollIntoView({ block: 'start' }); $(focus).focus({ preventScroll: true }); }
+        }
+        document.title = { week: 'This week', interviews: 'Interview questions', cases: 'Case studies', skills: 'Skills', progress: 'Progress', library: 'Library' }[view] + ' | AI PM Learning System';
     }
     window.addEventListener('hashchange', () => me && go(location.hash.slice(1)));
     function visit(to) { if (location.hash.slice(1) === to) go(to); else location.hash = to; }
@@ -379,6 +459,8 @@
         if (metric in S.overallMetrics) S.overallMetrics[metric] = Math.max(0, S.overallMetrics[metric] + d);
     }
     const bank = () => BANKS[view];
+    function setDone(key, on) { const m = bank().done(); if (on) m[key] = true; else delete m[key]; logPractice(bank().metric, on ? 1 : -1); }
+    function clearFilters(id) { const f = BANKS[id].filters(); Object.keys(f).forEach(k => { f[k] = 'All'; }); search[id] = ''; limit[id] = PAGE; }
     const ACTIONS = {
         tip: d => { const t = $('tip-' + d.id); setTip(t, t.hidden); },
         week: d => { shownWeek = L.clampWeek(Number(d.w)); render(); },
@@ -390,24 +472,33 @@
         total: d => { S.overallMetrics[d.key] = Math.max(0, S.overallMetrics[d.key] + Number(d.d)); commit(); },
         jump: d => jump(d.to),
         go: d => visit(d.to),
-        seenGuide: () => { S.prefs.guideSeen = true; commit(); jump('stepLearn'); },
-        hideStarter: () => { S.prefs.startHidden = true; commit(); },
+        learned: d => { S.learned['w' + d.w] = true; commit(); $('stepLearn').querySelector('.step-end').scrollIntoView({ block: 'nearest' }); },
         level: d => { bank().filters().lv = d.v; limit[view] = PAGE; commit(); },
-        clearFilters: () => { const f = bank().filters(); Object.keys(f).forEach(k => { f[k] = 'All'; }); commit(); },
+        filters: () => { showFilters = !showFilters; render(); },
+        clearFilters: () => { clearFilters(view); commit(); },
         more: () => { limit[view] += PAGE; render(); },
         openQ: d => { opened.has(d.key) ? opened.delete(d.key) : opened.add(d.key); render(); },
         help: d => {
-            const k = d.key + d.k; opened.has(k) ? opened.delete(k) : opened.add(k);
-            if (!S.expanded.hintSeen) { S.expanded = { hintSeen: true }; save(); }
-            render();
+            const k = d.key + d.k; opened.has(k) ? opened.delete(k) : opened.add(k); render();
         },
         pick: () => {
             const b = bank(), list = matching(b), todo = list.filter(m => !b.done()[b.key(m)]), from = todo.length ? todo : list;
             const m = from[Math.floor(Math.random() * from.length)], key = b.key(m);
             limit[view] = Math.max(limit[view], list.indexOf(m) + 1);
             opened.add(key); render();
-            const id = key.replace(/[^a-zA-Z0-9_]/g, '_'); jump('q-' + id); $('o-' + id).focus({ preventScroll: true });
+            jump('q-' + safeId(key)); $('o-' + safeId(key)).focus({ preventScroll: true });
         },
+        markDone: d => { setDone(d.key, !bank().done()[d.key]); commit(); },
+        /** Opens one question from another page, even when saved filters would hide it. */
+        openItem: d => {
+            const b = BANKS[d.bank], place = () => matching(b).findIndex(m => b.key(m) === d.key);
+            if (place() < 0) { clearFilters(d.bank); save(); }
+            limit[d.bank] = Math.max(limit[d.bank], place() + 1);
+            opened.add(d.key);
+            target = { show: 'q-' + safeId(d.key), focus: 'o-' + safeId(d.key) };
+            visit(d.bank);
+        },
+        openSkill: d => { openSkill = { id: d.id, lv: Number(d.lv) }; target = { show: 'sk-' + d.id, focus: `lv-${d.id}-${d.lv}` }; visit('skills'); },
         skill: d => { const same = openSkill && openSkill.id === d.id && openSkill.lv === Number(d.lv); openSkill = same ? null : { id: d.id, lv: Number(d.lv) }; render(); },
         skillClose: () => { openSkill = null; render(); },
         skillAnswer: d => {
@@ -443,7 +534,7 @@
         task: el => { if (el.checked) S.items[el.dataset.key] = true; else delete S.items[el.dataset.key]; commit(); },
         artifact: el => { if (el.checked) S.artifacts[el.dataset.key] = true; else delete S.artifacts[el.dataset.key]; commit(); },
         filter: el => { bank().filters()[el.dataset.k] = el.value; limit[view] = PAGE; commit(); },
-        bankDone: el => { const m = bank().done(); if (el.checked) m[el.dataset.key] = true; else delete m[el.dataset.key]; logPractice(bank().metric, el.checked ? 1 : -1); commit(); }
+        bankDone: el => { setDone(el.dataset.key, el.checked); commit(); }
     };
     document.addEventListener('click', e => {
         const el = e.target.closest('[data-act]');
@@ -451,6 +542,11 @@
         if (!e.target.closest('.menu')) closeMenu();
     });
     document.addEventListener('change', e => { const f = e.target.dataset && CHANGES[e.target.dataset.change]; if (f && me) f(e.target); });
+    document.addEventListener('input', e => {
+        if (!me || e.target.dataset.input !== 'search') return;
+        // Only the list is redrawn, so typing is not interrupted
+        search[view] = e.target.value; limit[view] = PAGE; $('bankList').innerHTML = bankList(view);
+    });
     document.addEventListener('submit', e => {
         if (e.target.id !== 'logForm') return;
         e.preventDefault();
@@ -518,7 +614,7 @@
 
         const started = count(S.items) + Object.keys(S.quizAnswers).length + count(S.mocksDone) + count(S.casesCompleted) > 0;
         if (!S.startDate) S.startDate = L.dayString(new Date(me.createdAt));
-        if (started && !S.prefs.onboarded) { S.prefs.onboarded = true; S.prefs.startHidden = true; }   // already knows the place
+        if (started && !S.prefs.onboarded) S.prefs.onboarded = true;   // already knows the place
         shownWeek = nowWeek();
 
         $('userName').textContent = me.name;
