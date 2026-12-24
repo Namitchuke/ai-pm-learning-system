@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Your account | AI PM Learning System</title>
+    <meta name="robots" content="noindex">
+    <script src="js/theme.js"></script>
+    <link rel="stylesheet" href="css/app.css">
+</head>
+
+<body>
+    <header class="top">
+        <div class="top-in"><a class="brand" id="home" href="/dashboard.html">AI PM Learning System</a><a class="btn push" id="back" href="/dashboard.html">Back to my plan</a></div>
+    </header>
+    <main class="narrow" id="main" hidden>
+        <h1>Your account</h1>
+        <p class="message" id="due" hidden>Your password was reset. Choose a new one to continue.</p>
+        <section id="details"><h2>Your details</h2><p id="who"></p><p class="note" id="methods"></p></section>
+
+        <section>
+            <h2 id="pwTitle">Change your password</h2>
+            <p>This signs you out on every other device.</p>
+            <form id="pwForm">
+                <label class="field" id="currentBox"><span id="currentLabel">Current password</span><input type="password" name="currentPassword" autocomplete="current-password"></label>
+                <label class="field"><span>New password</span><input type="password" name="newPassword" autocomplete="new-password" minlength="8" maxlength="72" required><small>At least 8 characters.</small></label>
+                <p class="message" id="pwMessage" role="alert" hidden></p>
+                <button class="btn primary">Save new password</button>
+            </form>
+        </section>
+
+        <section id="dataBox">
+            <h2>Your data</h2>
+            <p>Download everything this site stores about you: your details, progress, quiz answers and notes. You can also restore this file from the menu in the app.</p>
+            <p><button type="button" class="btn" id="export">Download my data</button> <a href="/privacy.html">What we store, and why</a></p>
+            <p class="message bad" id="exportMessage" role="alert" hidden></p>
+        </section>
+
+        <section class="danger-zone" id="deleteBox">
+            <h2>Delete your account</h2>
+            <p>Removes your account, progress and notes right away. This cannot be undone, so download your data first if you want to keep it.</p>
+            <form id="deleteForm">
+                <label class="field" id="deletePwBox"><span>Your password</span><input type="password" name="currentPassword" autocomplete="current-password"></label>
+                <p class="message bad" id="deleteMessage" role="alert" hidden></p>
+                <button class="btn danger">Delete my account</button>
+            </form>
+        </section>
+    </main>
+    <script src="js/ui.js"></script>
+    <script src="js/account.js"></script>
+</body>
+
+</html>

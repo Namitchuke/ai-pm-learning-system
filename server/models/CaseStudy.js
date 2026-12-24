@@ -8,7 +8,8 @@ const caseStudySchema = new mongoose.Schema({
     level: { type: String, enum: ['Easy', 'Medium', 'Hard'], required: true },
     hint: { type: String, default: '' },
     solution: { type: String, default: '' },
-    videoUrl: { type: String, default: '' }
+    videoUrl: { type: String, default: '' },
+    editedAt: { type: Date } // set by the admin editor; the startup sync leaves edited items alone
 });
 
 module.exports = mongoose.model('CaseStudy', caseStudySchema);

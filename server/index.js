@@ -1,14 +1,14 @@
 require('dotenv').config();
 const express = require('express');
 const session = require('express-session');
-const MongoStore = require('connect-mongo');
-const cors = require('cors');
+const { MongoStore } = require('connect-mongo');
 const crypto = require('crypto');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
 const { connectDB, dbState } = require('./config/db');
 const passport = require('./config/passport');
+const { clientIp } = require('./lib/clientIp');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -20,27 +20,31 @@ if (process.env.NODE_ENV === 'production' || process.env.RENDER) {
 
 app.disable('x-powered-by');
 
-// Security headers. The pages rely on inline scripts/handlers, so script-src keeps
-// 'unsafe-inline'; everything else is locked to same-origin + Google Fonts.
+// Security headers. Every script, style and font is a file on this site: no inline code,
+// no third-party hosts, so injected markup has nothing it can run or load.
 app.use(helmet({
     contentSecurityPolicy: {
         useDefaults: false,
         directives: {
-            defaultSrc: ["'self'"],
-            scriptSrc: ["'self'", "'unsafe-inline'"],
-            scriptSrcAttr: ["'unsafe-inline'"],
-            styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-            fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-            imgSrc: ["'self'", 'data:', 'https:'],
+            defaultSrc: ["'none'"],
+            scriptSrc: ["'self'"],
+            styleSrc: ["'self'"],
+            fontSrc: ["'self'"],
+            imgSrc: ["'self'", 'data:'],
             connectSrc: ["'self'"],
-            objectSrc: ["'none'"],
-            baseUri: ["'self'"],
+            baseUri: ["'none'"],
             formAction: ["'self'"],
             frameAncestors: ["'none'"]
         }
     },
-    crossOriginEmbedderPolicy: false
+    xFrameOptions: { action: 'deny' }
 }));
+app.use((req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    // Personal data must not be kept by browsers or proxies
+    if (/^\/(api|auth|admin)\//.test(req.path)) res.setHeader('Cache-Control', 'no-store');
+    next();
+});
 
 // Health/keep-alive endpoints. Registered FIRST so they never depend on the DB,
 // sessions or auth. Used by Render's health check and the keep-alive cron.
@@ -70,17 +74,19 @@ app.use((req, res, next) => {
     next();
 });
 
-// Rate limits: tight on credential endpoints, generous on the rest of the API
-const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
-    message: { error: 'Too many attempts. Please try again in a few minutes.' }
+// Rate limits: tight on anything that checks a password, generous on the rest of the API
+const limiter = (minutes, limit, error, extra) => rateLimit({
+    windowMs: minutes * 60 * 1000, limit, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: clientIp, message: { error }, ...extra
 });
-const apiLimiter = rateLimit({
-    windowMs: 60 * 1000, limit: 240, standardHeaders: true, legacyHeaders: false,
-    message: { error: 'Too many requests. Slow down.' }
-});
-app.use(['/auth/login', '/auth/signup'], authLimiter);
-app.use(['/api', '/auth', '/admin'], apiLimiter);
+const TOO_MANY = 'Too many attempts. Wait 15 minutes and try again';
+app.use(['/auth/login', '/auth/signup', '/api/account/password'], limiter(15, 20, TOO_MANY));
+// Per account as well, so spreading guesses over many addresses does not help
+app.use('/auth/login', limiter(15, 15, TOO_MANY, {
+    skipSuccessfulRequests: true,
+    keyGenerator: req => 'email:' + String((req.body && req.body.email) || '').trim().toLowerCase().slice(0, 254)
+}));
+app.use(['/api', '/auth', '/admin'], limiter(1, 240, 'Too many requests. Wait a minute and try again'));
 
 // CSRF defence in depth (cookies are already SameSite=Lax): state-changing
 // requests must come from our own origin when the browser says where they came from.
@@ -91,14 +97,8 @@ app.use((req, res, next) => {
     try {
         if (new URL(origin).host === req.get('host')) return next();
     } catch (e) { /* fall through */ }
-    if (process.env.NODE_ENV !== 'production' && origin === process.env.CLIENT_URL) return next();
     res.status(403).json({ error: 'Cross-site request blocked' });
 });
-
-app.use(cors({
-    origin: process.env.NODE_ENV === 'production' ? false : process.env.CLIENT_URL,
-    credentials: true
-}));
 
 // API calls need the DB; fail fast with 503 instead of hanging while Mongo (re)connects
 app.use(['/api', '/auth', '/admin'], (req, res, next) => {
@@ -138,17 +138,16 @@ app.use(passport.session());
 app.use('/auth', require('./routes/auth'));
 app.use('/api/progress', require('./routes/progress'));
 app.use('/api/content', require('./routes/content'));
+app.use('/api/account', require('./routes/account'));
 app.use('/admin', require('./routes/admin'));
 
 // Serve static frontend files
 app.use(express.static(path.join(__dirname, '../client'), { dotfiles: 'ignore', index: 'index.html' }));
 
-// Catch-all: serve index.html for non-API routes (SPA fallback)
-app.get('*', (req, res) => {
-    // Don't catch API/auth routes — let them 404 naturally
-    if (req.path.startsWith('/auth') || req.path.startsWith('/api') || req.path.startsWith('/admin')) {
-        return res.status(404).json({ error: 'Not found' });
-    }
+// Unknown addresses: JSON for the API, the sign-in page for everything else
+app.use((req, res) => {
+    if (/^\/(auth|api|admin)(\/|$)/.test(req.path) || req.method !== 'GET') return res.status(404).json({ error: 'Not found' });
+    if (path.extname(req.path)) return res.status(404).type('txt').send('Not found');
     res.sendFile(path.join(__dirname, '../client/index.html'));
 });
 
@@ -156,7 +155,7 @@ app.get('*', (req, res) => {
 app.use((err, req, res, next) => {
     if (res.headersSent) return next(err);
     const status = err.status || err.statusCode || 500;
-    if (status >= 500) console.error('Unhandled error:', err);
+    if (status >= 500) console.error('Unhandled error:', err.stack || err);
     res.status(status).json({ error: status >= 500 ? 'Server error' : 'Invalid request' });
 });
 

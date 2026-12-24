@@ -17,6 +17,7 @@ const connectDB = async (attempt = 1) => {
     try {
         await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
         console.log('MongoDB connected');
+        require('./secureAdmin').secureAdmin().catch(err => console.error('Admin check failed:', err.message));
         // Push repo content changes (answers, guides, link fixes) into the database
         require('../content/sync').syncContent().catch(err => console.error('Content sync failed:', err.message));
     } catch (err) {

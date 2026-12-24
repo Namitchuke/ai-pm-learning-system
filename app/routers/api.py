@@ -139,7 +139,7 @@ async def grade_answer(
         logger.error(f"Grade endpoint error for topic {body.topic_id}: {exc}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Grading failed: {str(exc)}",
+            detail="Grading failed. See the service logs.",
         )
 
 
@@ -197,7 +197,7 @@ async def health_check(request: Request) -> dict[str, Any]:
     except Exception:
         checks["budget_status"] = "unknown"
 
-    status_code = 200 if healthy else 503
+    # Public endpoint: status only. Which integration failed is in the logs.
     return {
         "status": "healthy" if healthy else "degraded",
         "checks": checks,
@@ -270,5 +270,5 @@ async def dashboard_data(
         logger.error(f"Dashboard-data endpoint error: {exc}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Dashboard data unavailable: {str(exc)}",
+            detail="Dashboard data is unavailable. See the service logs.",
         )

@@ -146,7 +146,9 @@ app = FastAPI(
         "Curates, summarizes, and tests AI PM knowledge from 42 RSS feeds."
     ),
     version="2.0.0",
-    docs_url="/docs" if settings.environment != "production" else None,
+    # API docs only on a developer's machine; Render sets RENDER on every service
+    docs_url="/docs" if settings.environment != "production" and not os.getenv("RENDER") else None,
+    openapi_url="/openapi.json" if settings.environment != "production" and not os.getenv("RENDER") else None,
     redoc_url=None,
     lifespan=lifespan,
 )
@@ -165,7 +167,7 @@ app.add_middleware(SlowAPIMiddleware)
 # ── CORS — PRD NFR-02 ─────────────────────────────────────────────────────────
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if settings.environment == "development" else [],
+    allow_origins=["*"] if settings.environment == "development" and not os.getenv("RENDER") else [],
     allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],

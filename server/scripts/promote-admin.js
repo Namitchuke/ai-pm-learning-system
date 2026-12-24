@@ -12,7 +12,7 @@ const User = require('../models/User');
     if (!process.env.MONGODB_URI) { console.error('MONGODB_URI is not set'); process.exit(1); }
     try {
         await mongoose.connect(process.env.MONGODB_URI);
-        const user = await User.findOneAndUpdate({ email }, { role: 'admin' }, { new: true });
+        const user = await User.findOneAndUpdate({ email }, { role: 'admin' }, { returnDocument: 'after' });
         console.log(user ? `Promoted ${user.email} to admin.` : `No user with email ${email}.`);
     } catch (err) {
         console.error(err.message);

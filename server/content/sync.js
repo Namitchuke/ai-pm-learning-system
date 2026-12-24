@@ -4,11 +4,13 @@
  *
  * Safe by design:
  * - Never touches users or progress.
- * - Fills hints/solutions only where they are empty, so edits made in the admin page survive.
+ * - Fills hints/solutions only where they are empty and the item was never edited in the
+ *   admin page, so edits (including clearing a field on purpose) survive.
  * - Week resources and study guides come from the repo (there is no editor for them).
  * - If a collection is empty (fresh database) it is populated from data.js.
  * Set CONTENT_SYNC=off to disable.
  */
+const { isDeepStrictEqual } = require('util');
 const Phase = require('../models/Phase');
 const SkillQuiz = require('../models/SkillQuiz');
 const MockInterview = require('../models/MockInterview');
@@ -25,7 +27,7 @@ async function fillEmpty(Model, keyField, key, ans) {
     for (const field of ['hint', 'solution']) {
         if (!ans[field]) continue;
         const r = await Model.updateOne(
-            { [keyField]: key, $or: [{ [field]: isEmpty }, { [field]: { $exists: false } }] },
+            { [keyField]: key, editedAt: { $exists: false }, $or: [{ [field]: isEmpty }, { [field]: { $exists: false } }] },
             { $set: { [field]: ans[field] } }
         );
         n += r.modifiedCount || 0;
@@ -64,6 +66,16 @@ async function syncContent() {
     if (await CaseStudy.countDocuments() === 0) {
         await CaseStudy.insertMany(data.MOCK_CASES.map(c => withAns(c, answers.cases[c.title])));
         summary.casesCreated = data.MOCK_CASES.length;
+    }
+
+    // Skill checks have no editor, so the repo is the source: replace any that differ
+    summary.quizzesUpdated = 0;
+    for (const s of [...data.CORE_SKILLS, ...data.AI_SKILLS]) {
+        const levels = data.SKILL_QUIZZES[s.id];
+        const doc = levels && await SkillQuiz.findOne({ skillId: s.id }).lean();
+        if (!levels || (doc && isDeepStrictEqual(doc.levels, JSON.parse(JSON.stringify(levels))))) continue;
+        await SkillQuiz.updateOne({ skillId: s.id }, { $set: { skillName: s.name, levels } }, { upsert: true });
+        summary.quizzesUpdated++;
     }
 
     // Existing database: remove duplicates, fill missing answers

@@ -21,8 +21,8 @@ const Progress = require('../models/Progress');
             const passwordHash = await bcrypt.hash(password, 12);
             const user = await User.findOneAndUpdate(
                 { email },
-                { $set: { passwordHash, name: `Test User ${i}` }, $setOnInsert: { username: `testuser${i}`, role: 'learner', studyRole: 'AI PM' } },
-                { new: true, upsert: true }
+                { $set: { passwordHash, name: `Test User ${i}` }, $setOnInsert: { username: `testuser${i}`, role: 'learner' } },
+                { returnDocument: 'after', upsert: true }
             );
             await Progress.updateOne({ userId: user._id }, { $setOnInsert: { userId: user._id } }, { upsert: true });
             console.log(`${email}  ${password}`);

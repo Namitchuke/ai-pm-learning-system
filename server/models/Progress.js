@@ -20,12 +20,8 @@ const progressSchema = new mongoose.Schema({
     mocksDone: { type: mongoose.Schema.Types.Mixed, default: {} },
     casesState: { type: mongoose.Schema.Types.Mixed, default: { co: 'All', cat: 'All', lv: 'All' } },
     mockInterviewsState: { type: mongoose.Schema.Types.Mixed, default: { co: 'All', cat: 'All', lv: 'All', role: 'All' } },
+    prefs: { type: mongoose.Schema.Types.Mixed, default: {} }, // onboarding and tip settings
     updatedAt: { type: Date, default: Date.now }
 }, { minimize: false });
-
-progressSchema.pre('save', function (next) {
-    this.updatedAt = new Date();
-    next();
-});
 
 module.exports = mongoose.model('Progress', progressSchema);

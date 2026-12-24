@@ -1,63 +1,57 @@
 const express = require('express');
 const router = express.Router();
 const passport = require('passport');
-const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Progress = require('../models/Progress');
+const { passwordProblem, hashPassword } = require('../lib/passwords');
 
-const STUDY_ROLES = ['AI PM', 'Data Analyst', 'SD'];
+const publicUser = u => ({
+    id: u._id, name: u.name, email: u.email, username: u.username, role: u.role, createdAt: u.createdAt,
+    hasPassword: !!u.passwordHash, hasGoogle: !!u.googleId, mustChangePassword: !!u.mustChangePassword
+});
+
+// What the sign-in page needs to know before anyone is signed in
+router.get('/config', (req, res) => {
+    res.json({ google: passport.googleEnabled, contactEmail: process.env.CONTACT_EMAIL || '' });
+});
 
 // Signup (email/password)
 router.post('/signup', async (req, res) => {
     try {
-        let { username, name, email, password, studyRole } = req.body || {};
+        let { username, name, email, password } = req.body || {};
 
         if (![username, name, email, password].every(v => typeof v === 'string' && v.trim())) {
-            return res.status(400).json({ error: 'All fields are required' });
+            return res.status(400).json({ error: 'Fill in all the fields' });
         }
         username = username.trim();
         name = name.trim();
         email = email.trim().toLowerCase();
         if (!/^[A-Za-z0-9_.-]{3,30}$/.test(username)) {
-            return res.status(400).json({ error: 'Username must be 3-30 characters: letters, numbers, _ . -' });
+            return res.status(400).json({ error: 'Use 3 to 30 letters, numbers, dots, dashes or underscores for your username' });
         }
-        if (name.length > 80) return res.status(400).json({ error: 'Name is too long' });
+        if (name.length > 80) return res.status(400).json({ error: 'Use a name shorter than 80 characters' });
         if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
             return res.status(400).json({ error: 'Enter a valid email address' });
         }
-        if (password.length < 8 || password.length > 128) {
-            return res.status(400).json({ error: 'Password must be 8-128 characters' });
-        }
-        if (!STUDY_ROLES.includes(studyRole)) studyRole = 'AI PM';
+        const problem = passwordProblem(password, { email, username });
+        if (problem) return res.status(400).json({ error: problem });
 
-        const existingEmail = await User.findOne({ email });
-        if (existingEmail) return res.status(400).json({ error: 'Email already registered' });
+        if (await User.exists({ email })) return res.status(400).json({ error: 'That email already has an account. Log in instead' });
+        if (await User.exists({ username })) return res.status(400).json({ error: 'That username is taken' });
 
-        const existingUsername = await User.findOne({ username });
-        if (existingUsername) return res.status(400).json({ error: 'Username already taken' });
-
-        const passwordHash = await bcrypt.hash(password, 12);
-
-        const user = await User.create({
-            username,
-            name,
-            email,
-            passwordHash,
-            role: 'learner',
-            studyRole
-        });
-
-        // Create empty progress for new user
+        const user = await User.create({ username, name, email, passwordHash: await hashPassword(password), lastLoginAt: new Date() });
         await Progress.create({ userId: user._id });
 
         // Auto-login after signup
         req.login(user, (err) => {
-            if (err) return res.status(500).json({ error: 'Login failed after signup' });
-            res.json({ user: { id: user._id, name: user.name, email: user.email, role: user.role, studyRole: user.studyRole, avatar: user.avatar } });
+            if (err) return res.status(500).json({ error: 'Your account was created. Log in to continue' });
+            res.json({ user: publicUser(user) });
         });
     } catch (err) {
-        console.error('Signup error:', err);
-        res.status(500).json({ error: 'Server error' });
+        // Two signups at once can pass the checks above; the unique index catches the second
+        if (err.code === 11000) return res.status(400).json({ error: 'That email or username is already taken' });
+        console.error('Signup error:', err.name, err.code || '');
+        res.status(500).json({ error: 'Something went wrong on our side. Try again' });
     }
 });
 
@@ -65,15 +59,15 @@ router.post('/signup', async (req, res) => {
 router.post('/login', (req, res, next) => {
     const { email, password } = req.body || {};
     if (typeof email !== 'string' || typeof password !== 'string' || !email || !password || password.length > 128) {
-        return res.status(400).json({ error: 'Email and password are required' });
+        return res.status(400).json({ error: 'Enter your email and password' });
     }
     passport.authenticate('local', (err, user, info) => {
-        if (err) return res.status(500).json({ error: 'Server error' });
-        if (!user) return res.status(401).json({ error: info?.message || 'Invalid credentials' });
+        if (err) return res.status(500).json({ error: 'Something went wrong on our side. Try again' });
+        if (!user) return res.status(401).json({ error: info?.message || 'Incorrect email or password' });
 
         req.login(user, (err) => {
-            if (err) return res.status(500).json({ error: 'Login failed' });
-            res.json({ user: { id: user._id, name: user.name, email: user.email, role: user.role, studyRole: user.studyRole, avatar: user.avatar } });
+            if (err) return res.status(500).json({ error: 'Something went wrong on our side. Try again' });
+            res.json({ user: publicUser(user) });
         });
     })(req, res, next);
 });
@@ -81,31 +75,20 @@ router.post('/login', (req, res, next) => {
 // Google OAuth
 router.get('/google', (req, res, next) => {
     if (!passport.googleEnabled) return res.redirect('/?error=google_not_configured');
-    next();
-}, passport.authenticate('google', {
-    scope: ['profile', 'email']
-}));
+    passport.authenticate('google', { scope: ['profile', 'email'] })(req, res, next);
+});
 
-router.get('/google/callback',
-    passport.authenticate('google', { failureRedirect: '/?error=google_auth_failed' }),
-    async (req, res) => {
-        // Ensure progress record exists for Google users too
-        try {
-            const existing = await Progress.findOne({ userId: req.user._id });
-            if (!existing) {
-                await Progress.create({ userId: req.user._id });
-            }
-        } catch (err) {
-            console.error('Google callback progress error:', err.message);
-        }
-
-        if (req.user.role === 'admin') {
-            res.redirect('/admin.html');
-        } else {
-            res.redirect('/dashboard.html');
-        }
-    }
-);
+router.get('/google/callback', (req, res, next) => {
+    if (!passport.googleEnabled) return res.redirect('/?error=google_not_configured');
+    passport.authenticate('google', (err, user) => {
+        if (err) console.error('Google sign-in error:', err.name, err.code || '');
+        if (err || !user) return res.redirect('/?error=google_auth_failed');
+        req.login(user, (loginErr) => {
+            if (loginErr) return res.redirect('/?error=google_auth_failed');
+            res.redirect(user.role === 'admin' ? '/admin.html' : '/dashboard.html');
+        });
+    })(req, res, next);
+});
 
 // Logout
 router.post('/logout', (req, res) => {
@@ -122,8 +105,7 @@ router.post('/logout', (req, res) => {
 // Get current user
 router.get('/me', (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: 'Not authenticated' });
-    const u = req.user;
-    res.json({ user: { id: u._id, name: u.name, email: u.email, role: u.role, studyRole: u.studyRole, avatar: u.avatar, username: u.username, createdAt: u.createdAt } });
+    res.json({ user: publicUser(req.user) });
 });
 
 module.exports = router;
