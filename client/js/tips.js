@@ -2,15 +2,16 @@
 window.TIPS = {
     plan: {
         title: 'Your weekly plan',
-        body: 'The plan runs for 24 weeks. Every week has the same four steps: learn the ideas, do the tasks, check yourself with a short quiz, then log your practice.',
-        list: ['Use the arrows to look at any other week. Looking ahead does not change your plan.',
+        body: 'The plan runs for 24 weeks. Every week has the same four steps: learn the ideas, do the tasks, check yourself with a short quiz, then practise.',
+        list: ['The box at the top always shows your next step. Select any of the four steps in it to jump there.',
+            'Use Previous and Next to look at any other week. Looking ahead does not change your plan.',
             'If you fall behind or finish early, open the week you are really on and choose "Make this my current week".',
             'Short on time? Do the tasks first. They count towards your progress and your portfolio.']
     },
     learn: {
         title: 'Learn',
         body: 'Start here each week. The study guide gives you the main ideas in a few minutes, and the links go deeper.',
-        list: ['Read the guide before the links, so you know what to look for.',
+        list: ['Read the guide before the links, so you know what to look for.', 'The first three links matter most. The others are for when you have time.',
             'Links open other websites. If one is down or asks you to pay, skip it. The guide and the notes under each task cover the essentials.']
     },
     tasks: {
@@ -24,12 +25,12 @@ window.TIPS = {
         list: ['Wrong answers are useful. Go back to the study guide for that point.', 'You can clear your answers and take it again at any time.']
     },
     log: {
-        title: 'Practise and log it',
-        body: 'Counts how much practice you did this week against a target.',
-        list: ['Ticking a question in Interviews or Cases adds to these counts for you.', 'Use + for practice you did somewhere else, such as a mock with a friend or a chapter in a book.']
+        title: 'Practise',
+        body: 'Two interview questions and one case that fit what you learned this week. Below them, you can see how much you have practised.',
+        list: ['Ticking a question in Interviews or Cases adds to the counts for you.', 'Use + for practice you did somewhere else, such as a mock with a friend or a chapter in a book.']
     },
     interviews: {
-        title: 'Mock interview questions',
+        title: 'Interview questions',
         body: 'Real interview-style questions. Answer out loud or on paper before you open the help.',
         list: ['Give yourself 2 minutes to plan and 10 minutes to answer.', 'Then open the hint, the approach and the model answer, in that order.',
             'The model answer is one good answer, not the only one. Compare its structure with yours.', 'Tick the question when you have practised it.']
@@ -42,8 +43,8 @@ window.TIPS = {
     },
     skills: {
         title: 'Skill checks',
-        body: '16 skills that come up in AI product manager interviews. Each has five short quizzes, from basics (1) to expert (5).',
-        list: ['Score 70% or more to pass a level.', 'You can start at any level. If level 1 feels easy, try level 3.', 'If you do not pass, you get links to study before you retake it.']
+        body: '16 skills that come up in AI product manager interviews. Each has three short quizzes: Basics, Applied and Advanced.',
+        list: ['Score 70% or more to pass a level.', 'You can start at any level. If Basics feels easy, try Applied.', 'If you do not pass, you get links to study before you retake it.']
     },
     portfolio: {
         title: 'Portfolio',
@@ -66,7 +67,7 @@ window.TIPS = {
     readiness: {
         title: 'Interview readiness',
         body: 'A rough guide to how prepared you are, not a prediction. It combines five things.',
-        list: ['Weekly tasks count for 30%.', 'Skill checks count for 25%.', 'Portfolio, cases (goal 30) and mock interviews (goal 5) count for 15% each.', '60% or more is a good time to start applying.']
+        list: ['Weekly tasks count for 30%.', 'Skill checks count for 25%.', 'Portfolio, case studies (goal 30) and interview questions (goal 30) count for 15% each.', '60% or more is a good time to start applying.']
     },
     roadmap: {
         title: 'Roadmap',
@@ -79,7 +80,7 @@ window.TIPS = {
     totals: {
         title: 'Totals',
         body: 'Everything you have done since you started.',
-        list: ['Cases and mock interviews go up when you tick a question or log practice.', 'Add your job applications here yourself.', 'Quiz average counts only the questions you have answered.']
+        list: ['Case studies and interview questions go up when you tick one or log practice.', 'Add your job applications here yourself.', 'Quiz average counts only the questions you have answered.']
     },
     library: {
         title: 'Library',

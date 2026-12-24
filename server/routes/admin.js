@@ -163,7 +163,13 @@ router.put('/content/:type/:id', async (req, res) => {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid id' });
         const { out, error } = readFields(req.body, req.content.fields);
         if (error) return res.status(400).json({ error });
-        const item = await req.content.Model.findByIdAndUpdate(req.params.id, { $set: { ...out, editedAt: new Date() } }, { returnDocument: 'after', runValidators: true });
+        const { Model, fields: [key] } = req.content;
+        const before = await Model.findById(req.params.id).select([key, 'was']).lean();
+        if (before && out[key] && out[key] !== before[key]) {
+            if (await Model.exists({ [key]: out[key] })) return res.status(400).json({ error: `That ${LABELS[key]} already exists` });
+            if (!before.was) out.was = before[key];     // learners' ticks are saved under the first wording
+        }
+        const item = await Model.findByIdAndUpdate(req.params.id, { $set: { ...out, editedAt: new Date() } }, { returnDocument: 'after', runValidators: true });
         if (!item) return res.status(404).json({ error: 'That question no longer exists' });
         contentCache.clear();
         audit(req, 'edit-content', item._id);

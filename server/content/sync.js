@@ -4,10 +4,13 @@
  *
  * Safe by design:
  * - Never touches users or progress.
- * - Fills hints/solutions only where they are empty and the item was never edited in the
- *   admin page, so edits (including clearing a field on purpose) survive.
- * - Week resources and study guides come from the repo (there is no editor for them).
+ * - Interviews and cases: the repo's wording replaces the stored one, except where someone
+ *   saved the item in the admin page (`editedAt`). Those are left exactly as they are.
+ * - An item is found by its question or title, or by its first wording (`was`) if it was reworded.
+ * - An item an admin deleted is not added again.
+ * - Weeks and skill checks have no editor, so they always follow the repo.
  * - If a collection is empty (fresh database) it is populated from data.js.
+ * Nothing is written when nothing changed, so browsers can keep their copy.
  * Set CONTENT_SYNC=off to disable.
  */
 const { isDeepStrictEqual } = require('util');
@@ -20,19 +23,23 @@ const { loadDataFile, loadAnswers } = require('./loadData');
 // Questions removed from data.js that may still exist in older databases
 const REMOVED_MOCK_QUESTIONS = ['Design an Airbnb experience for digital nomads.'];
 
-const isEmpty = { $in: [null, ''] };
+const plain = v => JSON.parse(JSON.stringify(v, (k, x) => (k === '_id' ? undefined : x)));
 
-async function fillEmpty(Model, keyField, key, ans) {
-    let n = 0;
-    for (const field of ['hint', 'solution']) {
-        if (!ans[field]) continue;
-        const r = await Model.updateOne(
-            { [keyField]: key, editedAt: { $exists: false }, $or: [{ [field]: isEmpty }, { [field]: { $exists: false } }] },
-            { $set: { [field]: ans[field] } }
-        );
-        n += r.modifiedCount || 0;
+/** Brings stored questions up to date with the repo. Returns how many changed. */
+async function updateItems(Model, keyField, items) {
+    const docs = await Model.find().lean();
+    const now = new Map(docs.map(d => [d[keyField], d]));
+    const first = new Map(docs.filter(d => d.was).map(d => [d.was, d]));
+    const writes = [];
+    for (const item of items) {
+        const old = item.was || item[keyField];
+        const doc = now.get(item[keyField]) || now.get(old) || first.get(old);
+        if (!doc || doc.editedAt) continue;
+        const changed = Object.fromEntries(Object.entries(item).filter(([k, v]) => doc[k] !== v));
+        // The filter checks again, in case an admin saves this item at the same moment
+        if (Object.keys(changed).length) writes.push({ updateOne: { filter: { _id: doc._id, editedAt: { $exists: false } }, update: { $set: changed } } });
     }
-    return n;
+    return writes.length ? (await Model.bulkWrite(writes)).modifiedCount : 0;
 }
 
 async function syncContent() {
@@ -40,67 +47,36 @@ async function syncContent() {
     const started = Date.now();
     const data = loadDataFile();
     const answers = loadAnswers();
-    const withAns = (item, src) => ({ ...item, ...(src || {}) });
+    const interviews = data.MOCK_INTERVIEWS.map(m => ({ ...m, ...answers.mock[m.q] }));
+    const cases = data.MOCK_CASES.map(c => ({ ...c, ...answers.cases[c.title] }));
+    const phases = data.PHASES.map((p, i) => ({ name: p.name, weeks: p.weeks.map((w, wi) => ({ ...w, guide: answers.weekGuides[`${i}-${wi}`] })) }));
     const summary = {};
 
-    // Fresh database: create the curriculum
-    if (await Phase.countDocuments() === 0) {
-        for (let i = 0; i < data.PHASES.length; i++) {
-            const p = data.PHASES[i];
-            await Phase.create({
-                phaseIndex: i, name: p.name,
-                weeks: p.weeks.map((w, wi) => ({ ...w, guide: answers.weekGuides[`${i}-${wi}`] }))
-            });
-        }
-        summary.phasesCreated = data.PHASES.length;
-    }
-    if (await SkillQuiz.countDocuments() === 0) {
-        const skills = [...data.CORE_SKILLS, ...data.AI_SKILLS].filter(s => data.SKILL_QUIZZES[s.id]);
-        await SkillQuiz.insertMany(skills.map(s => ({ skillId: s.id, skillName: s.name, levels: data.SKILL_QUIZZES[s.id] })));
-        summary.quizzesCreated = skills.length;
-    }
-    if (await MockInterview.countDocuments() === 0) {
-        await MockInterview.insertMany(data.MOCK_INTERVIEWS.map(m => withAns(m, answers.mock[m.q])));
-        summary.mocksCreated = data.MOCK_INTERVIEWS.length;
-    }
-    if (await CaseStudy.countDocuments() === 0) {
-        await CaseStudy.insertMany(data.MOCK_CASES.map(c => withAns(c, answers.cases[c.title])));
-        summary.casesCreated = data.MOCK_CASES.length;
-    }
-
-    // Skill checks have no editor, so the repo is the source: replace any that differ
+    // Skill checks
     summary.quizzesUpdated = 0;
     for (const s of [...data.CORE_SKILLS, ...data.AI_SKILLS]) {
         const levels = data.SKILL_QUIZZES[s.id];
         const doc = levels && await SkillQuiz.findOne({ skillId: s.id }).lean();
-        if (!levels || (doc && isDeepStrictEqual(doc.levels, JSON.parse(JSON.stringify(levels))))) continue;
+        if (!levels || (doc && doc.skillName === s.name && isDeepStrictEqual(doc.levels, plain(levels)))) continue;
         await SkillQuiz.updateOne({ skillId: s.id }, { $set: { skillName: s.name, levels } }, { upsert: true });
         summary.quizzesUpdated++;
     }
 
-    // Existing database: remove duplicates, fill missing answers
-    summary.mocksRemoved = (await MockInterview.deleteMany({ q: { $in: REMOVED_MOCK_QUESTIONS } })).deletedCount;
-    let filled = 0;
-    for (const [q, a] of Object.entries(answers.mock)) filled += await fillEmpty(MockInterview, 'q', q, a);
-    for (const [t, a] of Object.entries(answers.cases)) filled += await fillEmpty(CaseStudy, 'title', t, a);
-    summary.answerFieldsFilled = filled;
-
-    // Week resources (dead links fixed in data.js) and study guides
-    let weeksUpdated = 0;
-    for (let i = 0; i < data.PHASES.length; i++) {
-        const doc = await Phase.findOne({ phaseIndex: i });
-        if (!doc) continue;
-        data.PHASES[i].weeks.forEach((w, wi) => {
-            if (!doc.weeks[wi]) return;
-            doc.weeks[wi].resources = w.resources || [];
-            const g = answers.weekGuides[`${i}-${wi}`];
-            if (g) doc.weeks[wi].guide = g;
-            weeksUpdated++;
-        });
-        doc.markModified('weeks');
-        await doc.save();
+    // Weeks
+    summary.phasesUpdated = 0;
+    for (let i = 0; i < phases.length; i++) {
+        const doc = await Phase.findOne({ phaseIndex: i }).lean();
+        if (doc && isDeepStrictEqual(plain({ name: doc.name, weeks: doc.weeks }), plain(phases[i]))) continue;
+        await Phase.updateOne({ phaseIndex: i }, { $set: phases[i] }, { upsert: true });
+        summary.phasesUpdated++;
     }
-    summary.weeksUpdated = weeksUpdated;
+
+    // Interviews and cases
+    summary.interviewsRemoved = (await MockInterview.deleteMany({ q: { $in: REMOVED_MOCK_QUESTIONS } })).deletedCount;
+    if (await MockInterview.countDocuments()) summary.interviewsUpdated = await updateItems(MockInterview, 'q', interviews);
+    else summary.interviewsCreated = (await MockInterview.insertMany(interviews)).length;
+    if (await CaseStudy.countDocuments()) summary.casesUpdated = await updateItems(CaseStudy, 'title', cases);
+    else summary.casesCreated = (await CaseStudy.insertMany(cases)).length;
 
     require('./cache').clear();
     console.log(`Content sync done in ${Date.now() - started}ms:`, JSON.stringify(summary));

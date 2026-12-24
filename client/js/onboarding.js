@@ -50,11 +50,12 @@
     // ---------- Tour: points at the real thing on the page ----------
     const STOPS = [
         { view: 'week', sel: '.week-top', title: 'Your plan, week by week', text: 'This page always opens on your current week. Use Previous and Next to look at any other week.' },
-        { view: 'week', sel: '#stepLearn', title: 'Learn first', text: 'A short study guide, then links to read and watch. Start here every week.' },
+        { view: 'week', sel: '#nextCard', title: 'Always know what is next', text: 'This box tells you the next thing to do. Under it are the four steps of the week. Select one to jump to it.' },
+        { view: 'week', sel: '#stepLearn', title: 'Learn first', text: 'A short study guide, then a few links. The first three matter most.' },
         { view: 'week', sel: '#stepDo', title: 'Then do the tasks', text: 'Each task explains what it means and when it is done. Tick it off to move your progress.' },
         { view: 'week', sel: '#stepCheck', title: 'Check yourself', text: 'A few quick questions. You see the right answer straight away, and you can try again.' },
         { view: 'week', sel: '.tip-btn', title: 'Not sure what something is?', text: 'Press the question mark next to any heading to see what it is for and how to use it.' },
-        { view: 'interviews', sel: '.filters', title: 'Practise for interviews', text: 'Filter by level, company or type. Open a question, try it yourself, then compare with the hint and the model answer.' },
+        { view: 'interviews', sel: '.filters', title: 'Practise for interviews', text: 'Search, or filter by level, company and type. Open a question, try it yourself, then compare with the hint and the model answer.' },
         { view: 'skills', sel: '.skills li', title: 'Test one skill at a time', text: 'Short quizzes at three levels. Every answer comes with a reason, so you learn even when you miss.' },
         { view: 'progress', sel: '.two', title: 'See how far you are', text: 'Your overall progress and a rough guide to how ready you are for interviews.' },
         { view: 'week', sel: '#helpBtn', title: 'Help is always here', text: 'Every explanation, a word list, and this tour. That is everything. Enjoy week 1.' }

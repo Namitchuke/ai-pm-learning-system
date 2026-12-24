@@ -14,7 +14,8 @@ const phaseSchema = new mongoose.Schema({
         quiz: [{
             q: String,
             options: [String],
-            answer: Number
+            answer: Number,
+            why: String
         }],
         guide: {
             intro: String,
