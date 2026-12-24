@@ -3,17 +3,20 @@ const GoogleStrategy = require('passport-google-oauth20').Strategy;
 const LocalStrategy = require('passport-local').Strategy;
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const { PUBLIC_DEFAULTS } = require('../lib/passwords');
 
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 
-passport.serializeUser((user, done) => {
-    done(null, user.id);
-});
+// The session stores the user id and the session version it was created under. Raising
+// user.sessionVersion (password change, reset, role change) ends every older session.
+passport.serializeUser((user, done) => done(null, { id: user.id, v: user.sessionVersion || 0 }));
 
-passport.deserializeUser(async (id, done) => {
+passport.deserializeUser(async (saved, done) => {
     try {
+        // Sessions created before versions existed hold just the id
+        const { id, v } = typeof saved === 'string' ? { id: saved, v: 0 } : saved;
         const user = await User.findById(id);
-        done(null, user);
+        done(null, user && (user.sessionVersion || 0) === v ? user : false);
     } catch (err) {
         done(err, null);
     }
@@ -23,48 +26,48 @@ passport.deserializeUser(async (id, done) => {
 // missing env var disables Google login instead of crashing the whole server)
 const googleEnabled = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 if (!googleEnabled) console.warn('GOOGLE_CLIENT_ID/SECRET not set; Google login disabled.');
+
+async function findOrCreateGoogleUser(profile) {
+    const gEmail = profile.emails && profile.emails[0];
+    const email = gEmail && gEmail.value ? gEmail.value.toLowerCase() : '';
+    const verified = !!email && gEmail.verified !== false && (!profile._json || profile._json.email_verified !== false);
+
+    let user = await User.findOne({ googleId: profile.id });
+    if (!user) {
+        if (!verified) return null;
+        user = await User.findOne({ email });
+        if (user) {
+            // Someone may have signed up with this address without owning it. Google has now
+            // proved who does, so the old password and any open sessions stop working.
+            if (!user.emailVerified) {
+                user.passwordHash = undefined;
+                user.sessionVersion = (user.sessionVersion || 0) + 1;
+            }
+            user.googleId = profile.id;
+        } else {
+            const base = email.split('@')[0].replace(/[^a-z0-9_.-]/g, '').slice(0, 20) || 'learner';
+            user = new User({
+                googleId: profile.id,
+                username: base + '_' + Date.now().toString(36),
+                name: String(profile.displayName || base).slice(0, 80),
+                email
+            });
+        }
+        user.emailVerified = true;
+    }
+    user.mustChangePassword = false; // signed in without the password, nothing to rotate
+    user.lastLoginAt = new Date();
+    return user.save();
+}
+
 if (googleEnabled) passport.use(new GoogleStrategy({
     clientID: process.env.GOOGLE_CLIENT_ID,
     clientSecret: process.env.GOOGLE_CLIENT_SECRET,
     callbackURL: '/auth/google/callback',
-    proxy: true
-}, async (accessToken, refreshToken, profile, done) => {
-    try {
-        let user = await User.findOne({ googleId: profile.id });
-        if (user) return done(null, user);
-
-        const gEmail = profile.emails && profile.emails[0];
-        if (!gEmail || !gEmail.value) return done(null, false);
-        const verified = gEmail.verified !== false && (!profile._json || profile._json.email_verified !== false);
-
-        // Check if email already exists (signed up with password first).
-        // Only link accounts when Google confirms the email is verified.
-        user = await User.findOne({ email: gEmail.value.toLowerCase() });
-        if (user) {
-            if (!verified) return done(null, false);
-            user.googleId = profile.id;
-            if (!user.avatar && profile.photos && profile.photos[0]) {
-                user.avatar = profile.photos[0].value;
-            }
-            user.lastLoginAt = new Date();
-            await user.save();
-            return done(null, user);
-        }
-
-        // Create new user from Google profile
-        user = await User.create({
-            googleId: profile.id,
-            username: profile.emails[0].value.split('@')[0] + '_' + Date.now().toString(36),
-            name: profile.displayName,
-            email: profile.emails[0].value,
-            avatar: profile.photos && profile.photos[0] ? profile.photos[0].value : '',
-            role: 'learner',
-            studyRole: 'AI PM'
-        });
-        done(null, user);
-    } catch (err) {
-        done(err, null);
-    }
+    proxy: true,
+    state: true // ties the callback to the browser that started the sign-in
+}, (accessToken, refreshToken, profile, done) => {
+    findOrCreateGoogleUser(profile).then(user => done(null, user || false), err => done(err));
 }));
 
 // Local (Email/Password) Strategy
@@ -80,6 +83,12 @@ passport.use(new LocalStrategy({
         const isMatch = await bcrypt.compare(String(password), hash);
         if (!user || !user.passwordHash || !isMatch) return done(null, false, INVALID);
 
+        if (user.role === 'admin' && PUBLIC_DEFAULTS.includes(password)) {
+            return done(null, false, {
+                message: 'This admin account still has the default password, which is public, so sign-in is blocked. Set ADMIN_PASSWORD in the Render environment, redeploy, then sign in with it.'
+            });
+        }
+
         user.lastLoginAt = new Date();
         await user.save();
         done(null, user);
@@ -89,4 +98,5 @@ passport.use(new LocalStrategy({
 }));
 
 passport.googleEnabled = googleEnabled;
+passport.findOrCreateGoogleUser = findOrCreateGoogleUser;
 module.exports = passport;

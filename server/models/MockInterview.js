@@ -9,7 +9,8 @@ const mockInterviewSchema = new mongoose.Schema({
     flow: { type: String, required: true },   // approach outline
     hint: { type: String, default: '' },
     solution: { type: String, default: '' },  // model answer
-    videoUrl: { type: String, default: '' }
+    videoUrl: { type: String, default: '' },
+    editedAt: { type: Date } // set by the admin editor; the startup sync leaves edited items alone
 });
 
 module.exports = mongoose.model('MockInterview', mockInterviewSchema);

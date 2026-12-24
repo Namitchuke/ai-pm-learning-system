@@ -44,11 +44,24 @@ Visit: `http://localhost:8000/dashboard` (use your `DASHBOARD_USER`/`DASHBOARD_P
 4. Add all environment variables from `.env.example` in Render's dashboard
 5. Deploy
 
-### 4b. Website (Node) + keep-alive
+### 4b. Website (Node 20.19 or newer)
 
-The learner/admin website is the Node app (`server/` + `client/`): `npm install && npm start`.
-Env: `MONGODB_URI`, `SESSION_SECRET` (required); `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (optional, enables Google login). `GET /api/ping` is a DB-independent health check.
-Render's free tier sleeps after ~15 min idle, so `.github/workflows/keep-alive.yml` pings every 10 min. Set repo Actions variables `SITE_URL` (and optionally `PIPELINE_URL`).
+The learner and admin website is `server/` + `client/`: `npm install && npm start`.
+
+| Variable | Needed | What for |
+|---|---|---|
+| `MONGODB_URI` | yes | Database |
+| `SESSION_SECRET` | yes | Keeps people logged in across restarts |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | Turns on "Continue with Google" |
+| `ADMIN_PASSWORD` | once | Password for a new admin, or replaces an admin's old default password at startup |
+| `CONTACT_EMAIL` | no | Shown on the sign-in and privacy pages |
+
+- `GET /api/ping` is a health check that does not touch the database.
+- Curriculum text lives in `client/data.js` and `server/content/answers.json`. The server copies changes into the database at startup and leaves anything edited in the admin page alone.
+- In-app explanations (tips, question types, word list) are in `client/js/tips.js`.
+- `client/js/state.js` defines what can be saved for a learner. The browser and the API share it.
+- `npm run promote-admin <email>` makes someone an admin. After that, use the admin page.
+- Tests: `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test`
 
 ### 5. Pipeline cron (GitHub Actions: `.github/workflows/pipeline-cron.yml`; set `PIPELINE_URL` variable + `CRON_SECRET` secret). Or configure cron-job.org manually:
 

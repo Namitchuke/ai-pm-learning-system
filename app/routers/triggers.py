@@ -125,8 +125,8 @@ async def trigger_rss(
             _run_rss_pipeline(force_slot, force_reset=bool(force_reset))
             return {"status": "success", "message": "Pipeline ran synchronously"}
         except Exception as e:
-            import traceback
-            return {"status": "error", "error": str(e), "traceback": traceback.format_exc()}
+            logger.exception(f"Synchronous RSS pipeline failed: {e}")
+            raise HTTPException(status_code=500, detail="Pipeline failed. See the service logs.")
     else:
         t = threading.Thread(
             target=_run_rss_pipeline,

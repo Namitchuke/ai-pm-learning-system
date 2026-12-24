@@ -16,6 +16,12 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from app.config import get_settings
 
+def _same(given: str, expected: str) -> bool:
+    """Constant-time comparison. False when the expected value is not configured, and safe for
+    non-ASCII input (compare_digest raises on non-ASCII str, which would be a 500)."""
+    return bool(expected) and secrets.compare_digest(given.encode("utf-8"), expected.encode("utf-8"))
+
+
 security = HTTPBasic(auto_error=False)
 settings = get_settings()
 
@@ -33,7 +39,7 @@ async def verify_cron_secret(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="X-Cron-Secret header required",
         )
-    if not secrets.compare_digest(x_cron_secret, settings.cron_secret):
+    if not _same(x_cron_secret, settings.cron_secret):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid cron secret",
@@ -54,7 +60,7 @@ async def verify_api_key(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="X-API-Key header required",
         )
-    if not secrets.compare_digest(x_api_key, settings.api_key):
+    if not _same(x_api_key, settings.api_key):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid API key",
@@ -128,7 +134,7 @@ async def dual_auth(request: Request) -> bool:
     """
     # Method 1: API Key in header
     api_key = request.headers.get("X-API-Key")
-    if api_key and secrets.compare_digest(api_key, settings.api_key):
+    if api_key and _same(api_key, settings.api_key):
         return True
 
     # Method 2: HTTP Basic Auth
@@ -151,4 +157,4 @@ async def dual_auth(request: Request) -> bool:
 def is_api_key_request(request: Request) -> bool:
     """Returns True if the request was authenticated via API key (not Basic Auth)."""
     api_key = request.headers.get("X-API-Key")
-    return bool(api_key and secrets.compare_digest(api_key, settings.api_key))
+    return bool(api_key and _same(api_key, settings.api_key))
