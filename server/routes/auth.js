@@ -4,11 +4,7 @@ const passport = require('passport');
 const User = require('../models/User');
 const Progress = require('../models/Progress');
 const { passwordProblem, hashPassword } = require('../lib/passwords');
-
-const publicUser = u => ({
-    id: u._id, name: u.name, email: u.email, username: u.username, role: u.role, createdAt: u.createdAt,
-    hasPassword: !!u.passwordHash, hasGoogle: !!u.googleId, mustChangePassword: !!u.mustChangePassword
-});
+const publicUser = require('../lib/publicUser');
 
 // What the sign-in page needs to know before anyone is signed in
 router.get('/config', (req, res) => {

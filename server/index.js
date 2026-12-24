@@ -120,7 +120,8 @@ app.use(session({
     saveUninitialized: false,
     store: process.env.MONGODB_URI ? MongoStore.create({
         mongoUrl: process.env.MONGODB_URI,
-        ttl: 14 * 24 * 60 * 60 // 14 days
+        ttl: 14 * 24 * 60 * 60, // 14 days
+        touchAfter: 24 * 60 * 60 // extend a session at most once a day, not on every request
     }) : undefined,
     cookie: {
         maxAge: 14 * 24 * 60 * 60 * 1000,
@@ -136,6 +137,7 @@ app.use(passport.session());
 
 // API Routes
 app.use('/auth', require('./routes/auth'));
+app.use('/api/start', require('./routes/start'));
 app.use('/api/progress', require('./routes/progress'));
 app.use('/api/content', require('./routes/content'));
 app.use('/api/account', require('./routes/account'));

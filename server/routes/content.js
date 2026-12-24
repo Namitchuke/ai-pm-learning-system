@@ -5,6 +5,18 @@ const Phase = require('../models/Phase');
 const SkillQuiz = require('../models/SkillQuiz');
 const MockInterview = require('../models/MockInterview');
 const CaseStudy = require('../models/CaseStudy');
+const contentCache = require('../content/cache');
+
+// The whole curriculum. Asked for by version, so a browser that has it never asks again.
+router.get('/all', isAuthenticated, async (req, res) => {
+    try {
+        const { json, version } = await contentCache.get();
+        if (req.query.v === version) res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+        res.type('json').send(json);
+    } catch (err) {
+        res.status(500).json({ error: 'Failed to load the curriculum' });
+    }
+});
 
 // Get all phases (24-week curriculum)
 router.get('/phases', isAuthenticated, async (req, res) => {
