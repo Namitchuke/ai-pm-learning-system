@@ -102,6 +102,7 @@ async function syncContent() {
     }
     summary.weeksUpdated = weeksUpdated;
 
+    require('./cache').clear();
     console.log(`Content sync done in ${Date.now() - started}ms:`, JSON.stringify(summary));
 }
 

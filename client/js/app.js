@@ -497,19 +497,20 @@
     }
     async function boot() {
         const waiting = i => { $('loadingText').textContent = i < 1 ? 'Loading your plan' : 'The server is waking up. This can take up to a minute.'; };
-        const who = await apiPatient('/auth/me', waiting);
-        if (who.status === 401) { location.replace('/'); return; }
-        if (!who.ok) { $('loadingText').textContent = 'We could not reach the server. Reload the page to try again.'; return; }
-        if (who.data.user.mustChangePassword) { location.replace('/account.html'); return; }
-        const [progress, phases, quizzes, mocks, cases] = await Promise.all([apiPatient('/api/progress', waiting),
-            api('/api/content/phases'), api('/api/content/quizzes'), api('/api/content/interviews'), api('/api/content/cases')]);
-        if (!progress.ok) { $('loadingText').textContent = 'We could not load your progress. Reload the page to try again.'; return; }
-        replace(PHASES, phases.data); replace(MOCK_INTERVIEWS, mocks.data); replace(MOCK_CASES, cases.data);
-        if (quizzes.ok && Object.keys(quizzes.data).length) Object.assign(SKILL_QUIZZES, quizzes.data);
+        const start = await apiPatient('/api/start', waiting);
+        if (start.status === 401) { location.replace('/'); return; }
+        if (start.data.code === 'PASSWORD_CHANGE_REQUIRED') return;     // api() is already going there
+        if (!start.ok) { $('loadingText').textContent = 'We could not load your plan. Reload the page to try again.'; return; }
+        // The browser keeps this copy until the version changes
+        const content = await apiPatient('/api/content/all?v=' + start.data.contentVersion, waiting);
+        if (content.ok) {
+            replace(PHASES, content.data.phases); replace(MOCK_INTERVIEWS, content.data.interviews); replace(MOCK_CASES, content.data.cases);
+            Object.assign(SKILL_QUIZZES, content.data.quizzes);
+        }
 
-        me = who.data.user;
-        S = L.clean(progress.data);
-        savedAt = progress.data.savedAt;
+        me = start.data.user;
+        S = L.clean(start.data.progress);
+        savedAt = start.data.progress.savedAt;
         saved = snapshot();
         Object.assign(S, lostUnsaved(me.id));
         // Older versions kept a full copy of everyone's progress in the browser for good

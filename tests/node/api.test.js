@@ -149,6 +149,21 @@ test('api', { skip: !BASE && 'TEST_MONGODB_URI is not set' }, async t => {
         assert.equal((await a.call('GET', '/admin/overview')).status, 401, 'losing the role ends the session');
         assert.equal((await boss.call('DELETE', `/admin/users/${a.id}`)).status, 200); assert.equal((await new Client().login(a.email, a.password)).status, 401);
     });
+    await t.test('the app opens with one request, and the browser keeps the curriculum until it changes', async () => {
+        const l = await learner(), out = new Client();
+        assert.equal((await out.call('GET', '/api/start')).status, 401); assert.equal((await out.call('GET', '/api/content/all')).status, 401);
+        const s = (await l.call('GET', '/api/start')).data, url = v => '/api/content/all?v=' + v;
+        assert.equal(s.user.email, l.email); assert.deepEqual(s.progress.items, {}); assert.doesNotMatch(JSON.stringify(s), /passwordHash|\$2[aby]\$/);
+        const all = await l.call('GET', url(s.contentVersion));
+        assert.match(all.headers.get('cache-control'), /private.*immutable/); assert.equal(all.data.cases.length, 68); assert.equal(Object.keys(all.data.quizzes).length, 16);
+        assert.equal((await l.call('GET', url('old'))).headers.get('cache-control'), 'no-store');
+        assert.equal((await l.call('GET', '/api/start')).headers.get('cache-control'), 'no-store');
+        const one = all.data.cases[1], was = one.hint;
+        await boss.call('PUT', `/admin/content/cases/${one._id}`, { hint: 'changed' });
+        const v2 = (await l.call('GET', '/api/start')).data.contentVersion; assert.notEqual(v2, s.contentVersion, 'an admin edit reaches learners');
+        assert.equal((await l.call('GET', url(v2))).data.cases.find(c => c._id === one._id).hint, 'changed');
+        await boss.call('PUT', `/admin/content/cases/${one._id}`, { hint: was });
+    });
     await t.test('admin content: add, validate, edit, clear, delete', async () => {
         const good = { title: 'T1', desc: 'd', co: 'C', cat: 'Strategy', level: 'Easy', solution: 's', extra: 'x', _id: 'zzz' };
         assert.equal((await boss.call('POST', '/admin/content/cases', { ...good, level: 'Impossible' })).status, 400);

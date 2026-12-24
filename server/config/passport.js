@@ -89,8 +89,8 @@ passport.use(new LocalStrategy({
             });
         }
 
-        user.lastLoginAt = new Date();
-        await user.save();
+        // Not worth making the person wait for
+        User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } }).catch(err => console.error('Last login not saved:', err.name));
         done(null, user);
     } catch (err) {
         done(err);

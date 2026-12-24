@@ -8,6 +8,7 @@ const Phase = require('../models/Phase');
 const MockInterview = require('../models/MockInterview');
 const CaseStudy = require('../models/CaseStudy');
 const LearnerState = require('../../client/js/state.js');
+const contentCache = require('../content/cache');
 const { hashPassword, temporaryPassword } = require('../lib/passwords');
 
 router.use(isAdmin);
@@ -151,6 +152,7 @@ router.post('/content/:type', async (req, res) => {
         const key = req.content.fields[0];
         if (out[key] && await req.content.Model.exists({ [key]: out[key] })) return res.status(400).json({ error: `That ${LABELS[key]} already exists` });
         const item = await req.content.Model.create({ ...out, editedAt: new Date() });
+        contentCache.clear();
         audit(req, 'create-content', item._id);
         res.json(item);
     } catch (err) { contentError(res, 'add the question', err); }
@@ -163,6 +165,7 @@ router.put('/content/:type/:id', async (req, res) => {
         if (error) return res.status(400).json({ error });
         const item = await req.content.Model.findByIdAndUpdate(req.params.id, { $set: { ...out, editedAt: new Date() } }, { returnDocument: 'after', runValidators: true });
         if (!item) return res.status(404).json({ error: 'That question no longer exists' });
+        contentCache.clear();
         audit(req, 'edit-content', item._id);
         res.json(item);
     } catch (err) { contentError(res, 'save the question', err); }
@@ -172,6 +175,7 @@ router.delete('/content/:type/:id', async (req, res) => {
     try {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid id' });
         await req.content.Model.deleteOne({ _id: req.params.id });
+        contentCache.clear();
         audit(req, 'delete-content', req.params.id);
         res.json({ success: true });
     } catch (err) { fail(res, 'delete the question', err); }
