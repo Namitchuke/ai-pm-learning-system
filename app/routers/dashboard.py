@@ -107,7 +107,7 @@ async def dashboard_home(
         },
     }
 
-    return templates.TemplateResponse("dashboard.html", context)
+    return templates.TemplateResponse(request, "dashboard.html", context)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -137,7 +137,7 @@ async def topic_detail(
             "topic": topic,
             "grade_endpoint": f"/api/grade",
         }
-        return templates.TemplateResponse("topic_detail.html", context)
+        return templates.TemplateResponse(request, "topic_detail.html", context)
     except HTTPException:
         raise
     except Exception as exc:
@@ -165,7 +165,7 @@ async def discarded_view(
             "discarded": discarded_file.entries[-50:],  # Show last 50
             "total_count": len(discarded_file.entries),
         }
-        return templates.TemplateResponse("discarded.html", context)
+        return templates.TemplateResponse(request, "discarded.html", context)
     except Exception as exc:
         logger.error(f"Discarded view error: {exc}")
         raise HTTPException(status_code=500, detail="Discarded view unavailable.")
@@ -190,6 +190,6 @@ async def errors_view(
             "request": request,
             "errors": errors_file.errors[-30:],
         }
-        return templates.TemplateResponse("health.html", context)
+        return templates.TemplateResponse(request, "health.html", context)
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Error log unavailable.")

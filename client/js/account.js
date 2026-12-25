@@ -12,6 +12,9 @@
         $('methods').textContent = 'You log in with ' + [me.hasPassword && 'a password', me.hasGoogle && 'Google'].filter(Boolean).join(' or ') + '.';
         // While a new password is due, nothing else on the site works yet
         const due = me.mustChangePassword;
+        const min = admin ? 12 : 8;
+        $('pwForm').elements.newPassword.minLength = min;
+        $('pwHint').textContent = `At least ${min} characters.`;
         $('due').hidden = !due;
         $('back').hidden = due;
         $('details').hidden = $('dataBox').hidden = $('deleteBox').hidden = due;

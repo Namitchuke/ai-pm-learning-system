@@ -37,6 +37,8 @@ async function findOrCreateGoogleUser(profile) {
         if (!verified) return null;
         user = await User.findOne({ email });
         if (user) {
+            // Owning an email address must never be enough to become an admin
+            if (user.role === 'admin') return null;
             // Someone may have signed up with this address without owning it. Google has now
             // proved who does, so the old password and any open sessions stop working.
             if (!user.emailVerified) {
@@ -55,7 +57,12 @@ async function findOrCreateGoogleUser(profile) {
         }
         user.emailVerified = true;
     }
-    user.mustChangePassword = false; // signed in without the password, nothing to rotate
+    if (user.mustChangePassword) {
+        // A temporary password passed through other hands. Drop it, and anyone logged in with it.
+        user.passwordHash = undefined;
+        user.mustChangePassword = false;
+        user.sessionVersion = (user.sessionVersion || 0) + 1;
+    }
     user.lastLoginAt = new Date();
     return user.save();
 }

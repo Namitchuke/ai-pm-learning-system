@@ -56,9 +56,12 @@ router.post('/password', async (req, res) => {
         user.sessionVersion = (user.sessionVersion || 0) + 1;
         await user.save();
         // Keep this browser signed in under the new session version
-        req.login(user, err => err
-            ? res.status(500).json({ error: 'Password changed. Log in again to continue' })
-            : res.json({ success: true }));
+        const { maxAge } = req.session.cookie;
+        req.login(user, err => {
+            if (err) return res.status(500).json({ error: 'Password changed. Log in again to continue' });
+            req.session.cookie.maxAge = maxAge;
+            res.json({ success: true });
+        });
     } catch (err) {
         console.error('Password change error:', err.name);
         res.status(500).json({ error: 'Could not change your password. Try again' });

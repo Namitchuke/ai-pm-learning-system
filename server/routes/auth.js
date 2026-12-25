@@ -6,6 +6,10 @@ const Progress = require('../models/Progress');
 const { passwordProblem, hashPassword } = require('../lib/passwords');
 const publicUser = require('../lib/publicUser');
 
+// Admins can see and change other people's accounts, so their login ends sooner than the usual 14 days
+const ADMIN_SESSION = 12 * 60 * 60 * 1000;
+const limitSession = (req, user) => { if (user.role === 'admin') req.session.cookie.maxAge = ADMIN_SESSION; };
+
 // What the sign-in page needs to know before anyone is signed in
 router.get('/config', (req, res) => {
     res.json({ google: passport.googleEnabled, contactEmail: process.env.CONTACT_EMAIL || '' });
@@ -29,7 +33,7 @@ router.post('/signup', async (req, res) => {
         if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
             return res.status(400).json({ error: 'Enter a valid email address' });
         }
-        const problem = passwordProblem(password, { email, username });
+        const problem = passwordProblem(password, { email, username, name });
         if (problem) return res.status(400).json({ error: problem });
 
         if (await User.exists({ email })) return res.status(400).json({ error: 'That email already has an account. Log in instead' });
@@ -63,6 +67,7 @@ router.post('/login', (req, res, next) => {
 
         req.login(user, (err) => {
             if (err) return res.status(500).json({ error: 'Something went wrong on our side. Try again' });
+            limitSession(req, user);
             res.json({ user: publicUser(user) });
         });
     })(req, res, next);
@@ -81,6 +86,7 @@ router.get('/google/callback', (req, res, next) => {
         if (err || !user) return res.redirect('/?error=google_auth_failed');
         req.login(user, (loginErr) => {
             if (loginErr) return res.redirect('/?error=google_auth_failed');
+            limitSession(req, user);
             res.redirect(user.role === 'admin' ? '/admin.html' : '/dashboard.html');
         });
     })(req, res, next);

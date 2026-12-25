@@ -26,7 +26,7 @@
         const val = u => (['createdAt', 'lastActive'].includes(sort.key) ? +new Date(u[sort.key] || 0) : typeof u[sort.key] === 'string' ? u[sort.key].toLowerCase() : u[sort.key]);
         const rows = data.users.filter(FILTERS[$('userFilter').value]).filter(u => [u.name, u.username, u.email].some(x => x.toLowerCase().includes(q)))
             .sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * (sort.down ? -1 : 1); });
-        $('userHead').innerHTML = COLS.map(([k, label, c]) => `<th class="${c || ''}"><button type="button" class="sort" data-act="sort" data-key="${k}"${sort.key === k ? ` aria-sort="${sort.down ? 'descending' : 'ascending'}"` : ''}>${label}</button></th>`).join('') + '<th><span class="sr">Actions</span></th>';
+        $('userHead').innerHTML = COLS.map(([k, label, c]) => `<th class="${c || ''}"${sort.key === k ? ` aria-sort="${sort.down ? 'descending' : 'ascending'}"` : ''}><button type="button" class="sort" data-act="sort" data-key="${k}">${label}</button></th>`).join('') + '<th><span class="sr">Actions</span></th>';
         $('userRows').innerHTML = rows.map(u => `<tr>
             <td><b>${esc(u.name)}</b>${u.role === 'admin' ? ' <span class="note">Admin</span>' : ''}<br><span class="note">${esc(u.email)}<br>${esc(u.username)}, logs in with ${esc(u.signIn.join(' and ').toLowerCase() || 'nothing yet')}${u.mustChangePassword ? '. Temporary password not changed yet' : ''}</span></td>
             <td class="n">${u.started ? Number(u.week) || '' : ''}</td><td class="n">${Number(u.tasks)}</td><td class="n">${Number(u.cases)}</td><td class="n">${Number(u.mocks)}</td><td class="n">${Number(u.quiz)}</td>
@@ -47,8 +47,8 @@
 
     // ---------- Questions ----------
     const FIELDS = {
-        interviews: [['q', 'Question', 'area', 2, 'Learners\' ticks are linked to the first words. If you reword the start, their tick for it is lost.'], ['co', 'Company', 'list'], ['cat', 'Type', 'list'], ['level', 'Difficulty', 'level'], ['role', 'Role', 'list'], ['hint', 'Hint', 'area', 3], ['flow', 'Approach', 'area', 3], ['solution', 'Model answer', 'area', 10, 'Start each step on its own line: 1. Users: who it is for'], ['videoUrl', 'Video link (optional)', 'url']],
-        cases: [['title', 'Title', 'text', 0, 'Learners\' ticks are linked to the title. If you rename it, their tick for it is lost.'], ['desc', 'Problem', 'area', 3], ['co', 'Company', 'list'], ['cat', 'Type', 'list'], ['level', 'Difficulty', 'level'], ['hint', 'Hint', 'area', 3], ['solution', 'Model answer', 'area', 10, 'Start each step on its own line: 1. Users: who it is for'], ['videoUrl', 'Video link (optional)', 'url']]
+        interviews: [['q', 'Question', 'area', 2, 'You can reword this. People keep their ticks.'], ['co', 'Company', 'list'], ['cat', 'Type', 'list'], ['level', 'Difficulty', 'level'], ['role', 'Role', 'list'], ['hint', 'Hint', 'area', 3], ['flow', 'Approach', 'area', 3], ['solution', 'Model answer', 'area', 10, 'Start each step on its own line: 1. Users: who it is for'], ['videoUrl', 'Video link (optional)', 'url']],
+        cases: [['title', 'Title', 'text', 0, 'You can rename this. People keep their ticks.'], ['desc', 'Problem', 'area', 3], ['co', 'Company', 'list'], ['cat', 'Type', 'list'], ['level', 'Difficulty', 'level'], ['hint', 'Hint', 'area', 3], ['solution', 'Model answer', 'area', 10, 'Start each step on its own line: 1. Users: who it is for'], ['videoUrl', 'Video link (optional)', 'url']]
     };
     const REQUIRED = { interviews: ['q', 'co', 'cat', 'level', 'role', 'flow'], cases: ['title', 'desc', 'co', 'cat', 'level'] };
     const kind = () => $('kind').value, label = it => it.q || it.title || '';
