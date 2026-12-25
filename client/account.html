@@ -24,7 +24,7 @@
             <p>This signs you out on every other device.</p>
             <form id="pwForm">
                 <label class="field" id="currentBox"><span id="currentLabel">Current password</span><input type="password" name="currentPassword" autocomplete="current-password"></label>
-                <label class="field"><span>New password</span><input type="password" name="newPassword" autocomplete="new-password" minlength="8" maxlength="72" required><small>At least 8 characters.</small></label>
+                <label class="field"><span>New password</span><input type="password" name="newPassword" autocomplete="new-password" minlength="8" maxlength="72" required><small id="pwHint">At least 8 characters.</small></label>
                 <p class="message" id="pwMessage" role="alert" hidden></p>
                 <button class="btn primary">Save new password</button>
             </form>

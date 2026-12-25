@@ -93,16 +93,17 @@ async function seed() {
         const existingAdmin = await User.findOne({ role: 'admin' });
         if (!existingAdmin) {
             const adminPassword = process.env.ADMIN_PASSWORD || require('crypto').randomBytes(9).toString('base64url');
+            const adminEmail = (process.env.ADMIN_EMAIL || 'admin@example.com').trim().toLowerCase();
             const passwordHash = await bcrypt.hash(adminPassword, 12);
             await User.create({
                 username: 'admin',
                 name: 'Admin',
-                email: 'admin@aipm.app',
+                email: adminEmail,
                 passwordHash,
                 role: 'admin',
                 studyRole: 'AI PM'
             });
-            console.log('✅ Created admin user (email: admin@aipm.app)');
+            console.log(`✅ Created admin user (email: ${adminEmail})`);
             console.log(process.env.ADMIN_PASSWORD ? '   Password taken from ADMIN_PASSWORD.' : `   Generated password (shown once): ${adminPassword}`);
         } else {
             console.log('ℹ️  Admin user already exists, skipping');

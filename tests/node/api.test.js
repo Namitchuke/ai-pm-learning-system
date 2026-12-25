@@ -86,9 +86,20 @@ test('api', { skip: !BASE && 'TEST_MONGODB_URI is not set' }, async t => {
         assert.equal((await l.call('PUT', '/api/progress', '{bad')).status, 400);
         assert.equal((await l.call('PUT', '/api/progress', '{"items":{"__proto__":{"x":1}}}')).status, 400);
     });
+    await t.test('hidden files, oversized requests and wrong addresses', async () => {
+        const c = new Client();
+        for (const p of ['/.env', '/.git/config', '/js/.hidden', '/%2eenv', '/package.json', '/nothing.php']) assert.equal((await c.call('GET', p)).status, 404, p);
+        const lost = await c.call('GET', '/some/old/page'); assert.equal(lost.status, 302); assert.equal(lost.headers.get('location'), '/');
+        assert.equal((await c.call('POST', '/auth/login', { email: 'a'.repeat(30000), password: 'x' })).status, 413);
+    });
+    await t.test('admin logins end within 12 hours', async () => {
+        const c = new Client(), r = await c.login('boss@test.local', 'a good admin password');
+        const hours = (new Date(r.headers.getSetCookie()[0].match(/Expires=([^;]+)/)[1]) - Date.now()) / 36e5;
+        assert.ok(hours > 11 && hours <= 12, String(hours));
+    });
     await t.test('weak and duplicate sign-ups are refused', async () => {
         const c = new Client(), l = await learner(), base = { username: 'newbie', name: 'N', email: 'newbie@test.local' };
-        for (const password of ['short', 'password123', 'newbie@test.local', 'x'.repeat(73)]) assert.equal((await c.call('POST', '/auth/signup', { ...base, password })).status, 400, password);
+        for (const password of ['short', 'password123', 'P@ssw0rd2026!', 'qwerty12345', 'aaaaaaaa', '19901225', 'abcd1234', 'newbie@test.local', 'Newbie#99', 'x'.repeat(73)]) assert.equal((await c.call('POST', '/auth/signup', { ...base, password })).status, 400, password);
         assert.equal((await c.call('POST', '/auth/signup', { ...base, email: l.email, password: 'a fine password' })).status, 400);
     });
     await t.test('progress keeps known fields and types only, and is private to its owner', async () => {
@@ -214,6 +225,16 @@ test('api', { skip: !BASE && 'TEST_MONGODB_URI is not set' }, async t => {
         assert.equal(String(u._id), squatter.id); assert.equal(u.passwordHash, undefined);
         await mongoose.connection.close();
         assert.equal((await squatter.call('GET', '/auth/me')).status, 401); assert.equal((await new Client().login(squatter.email, squatter.password)).status, 401);
+        // A temporary password, and whoever is logged in with it, stop working at the first Google login
+        await mongoose.connect(uri);
+        const helped = await learner();
+        await users.updateOne({ email: helped.email }, { $set: { googleId: 'g2', emailVerified: true, mustChangePassword: true } });
+        const h = await passport.findOrCreateGoogleUser({ id: 'g2', emails: [{ value: helped.email, verified: true }] });
+        assert.equal(h.passwordHash, undefined); assert.equal(h.mustChangePassword, false);
+        // Owning an admin's email address does not open the admin account
+        assert.equal(await passport.findOrCreateGoogleUser({ id: 'g3', emails: [{ value: 'boss@test.local', verified: true }] }), null);
+        await mongoose.connection.close();
+        assert.equal((await helped.call('GET', '/auth/me')).status, 401); assert.equal((await new Client().login(helped.email, helped.password)).status, 401);
         const go = await new Client().call('GET', '/auth/google'); assert.equal(go.status, 302); assert.match(go.headers.get('location'), /[?&]state=/);
         assert.match((await new Client().call('GET', '/auth/google/callback?code=x&state=forged')).headers.get('location'), /google_auth_failed/);
     });
@@ -222,8 +243,22 @@ test('api', { skip: !BASE && 'TEST_MONGODB_URI is not set' }, async t => {
         for (let i = 0; i < 21; i++) last = await bad.login(`nobody${i}@test.local`, 'wrong password');
         assert.equal(last.status, 429, 'one address');
         assert.equal((await new Client().login(a.email, a.password)).status, 200, 'other visitors are not affected');
-        for (let i = 0; i < 16; i++) last = await new Client().login('boss@test.local', 'wrong password');
-        assert.equal(last.status, 429, 'one account from many addresses');
+        for (let i = 0; i < 25; i++) await bad.login('boss@test.local', 'wrong password');
+        assert.equal((await new Client().login('boss@test.local', 'a good admin password')).status, 200, 'one address cannot lock someone out');
+        const tries = await Promise.all(Array.from({ length: 101 }, () => new Client().login('boss@test.local', 'wrong password')));
+        assert.ok(tries.some(r => r.status === 429), 'one account from many addresses');
+        const thief = await learner();
+        for (let i = 0; i < 21; i++) last = await thief.call('DELETE', '/api/account', { confirm: 'DELETE', currentPassword: 'guess ' + i });
+        assert.equal(last.status, 429, 'the delete form cannot be used to guess a password');
+    });
+    await t.test('the server stays up, and pages open, while the database is unreachable', async () => {
+        await stop();
+        child = spawn('node', [path.join(__dirname, '../../server/index.js')], { env: { ...process.env, MONGODB_URI: 'mongodb://127.0.0.1:1/x?serverSelectionTimeoutMS=500', SESSION_SECRET: 'test', PORT: String(PORT), RENDER: 'true' } });
+        await new Promise(r => setTimeout(r, 4000));
+        assert.equal(child.exitCode, null, 'still running');
+        const c = new Client(); c.cookie = 'aipm.sid=s%3Aanything.sig';
+        assert.equal((await c.call('GET', '/dashboard.html')).status, 200);
+        assert.equal((await c.call('GET', '/auth/me')).status, 503);
     });
     await t.test('no personal data in the logs', () => { assert.doesNotMatch(log, /@test\.local|Learner \d/); });
 });

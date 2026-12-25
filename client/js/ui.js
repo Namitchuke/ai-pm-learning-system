@@ -55,6 +55,9 @@
         return dark;
     }
 
+    // The Back button can bring back a whole page from memory, even after logging out
+    addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+
     /** Signs out and leaves nothing about the person on this device. */
     async function logout() {
         const r = await api('/auth/logout', { method: 'POST' });

@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
+const mongoose = require('mongoose');
 const { connectDB, dbState } = require('./config/db');
 const passport = require('./config/passport');
 const { clientIp } = require('./lib/clientIp');
@@ -19,6 +20,7 @@ if (process.env.NODE_ENV === 'production' || process.env.RENDER) {
 }
 
 app.disable('x-powered-by');
+app.set('query parser', 'simple'); // ?a[b]=c stays plain text, never an object
 
 // Security headers. Every script, style and font is a file on this site: no inline code,
 // no third-party hosts, so injected markup has nothing it can run or load.
@@ -42,7 +44,7 @@ app.use(helmet({
 app.use((req, res, next) => {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
     // Personal data must not be kept by browsers or proxies
-    if (/^\/(api|auth|admin)\//.test(req.path)) res.setHeader('Cache-Control', 'no-store');
+    if (/^\/(api|auth|admin)\//i.test(req.path)) res.setHeader('Cache-Control', 'no-store');
     next();
 });
 
@@ -55,8 +57,20 @@ app.get(['/api/ping', '/healthz'], (req, res) => {
 // Connect to MongoDB (retries in the background; never kills the process)
 connectDB();
 
-// Middleware
-app.use(express.json({ limit: '1mb' }));
+// Pages, scripts and styles are the same for everyone, so they need no login and no database
+app.use(express.static(path.join(__dirname, '../client'), { dotfiles: 'ignore', index: 'index.html' }));
+
+// ---- Limits. The general one runs before anything is read from the request ----
+const limiter = (minutes, limit, error, extra) => rateLimit({
+    windowMs: minutes * 60 * 1000, limit, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: clientIp, message: { error }, ...extra
+});
+const TOO_MANY = 'Too many attempts. Wait 15 minutes and try again';
+app.use(['/api', '/auth', '/admin'], limiter(1, 240, 'Too many requests. Wait a minute and try again'));
+
+// Only saving progress and editing questions send more than a few lines
+app.use(['/api/progress', '/admin/content'], express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '20kb' }));
 
 // Reject Mongo operator / prototype-pollution keys anywhere in a JSON body
 // (blocks NoSQL injection such as {"email": {"$ne": null}}).
@@ -74,19 +88,16 @@ app.use((req, res, next) => {
     next();
 });
 
-// Rate limits: tight on anything that checks a password, generous on the rest of the API
-const limiter = (minutes, limit, error, extra) => rateLimit({
-    windowMs: minutes * 60 * 1000, limit, standardHeaders: true, legacyHeaders: false,
-    keyGenerator: clientIp, message: { error }, ...extra
-});
-const TOO_MANY = 'Too many attempts. Wait 15 minutes and try again';
-app.use(['/auth/login', '/auth/signup', '/api/account/password'], limiter(15, 20, TOO_MANY));
-// Per account as well, so spreading guesses over many addresses does not help
-app.use('/auth/login', limiter(15, 15, TOO_MANY, {
+// Everything that checks a password shares one count for each visitor
+const passwordTries = limiter(15, 20, TOO_MANY);
+app.use(['/auth/login', '/auth/signup', '/api/account/password'], passwordTries);
+app.delete('/api/account', passwordTries);
+// Per account as well, against guesses spread over many addresses. Far above what one address
+// may send, so nobody can lock another person out by typing wrong passwords.
+app.use('/auth/login', limiter(15, 100, TOO_MANY, {
     skipSuccessfulRequests: true,
     keyGenerator: req => 'email:' + String((req.body && req.body.email) || '').trim().toLowerCase().slice(0, 254)
 }));
-app.use(['/api', '/auth', '/admin'], limiter(1, 240, 'Too many requests. Wait a minute and try again'));
 
 // CSRF defence in depth (cookies are already SameSite=Lax): state-changing
 // requests must come from our own origin when the browser says where they came from.
@@ -119,7 +130,9 @@ app.use(session({
     resave: false,
     saveUninitialized: false,
     store: process.env.MONGODB_URI ? MongoStore.create({
-        mongoUrl: process.env.MONGODB_URI,
+        // Shares the app's own connection, which retries. A second one would crash the server
+        // if the database could not be reached at startup.
+        clientPromise: new Promise(ok => mongoose.connection.once('connected', () => ok(mongoose.connection.getClient()))),
         ttl: 14 * 24 * 60 * 60, // 14 days
         touchAfter: 24 * 60 * 60 // extend a session at most once a day, not on every request
     }) : undefined,
@@ -143,14 +156,11 @@ app.use('/api/content', require('./routes/content'));
 app.use('/api/account', require('./routes/account'));
 app.use('/admin', require('./routes/admin'));
 
-// Serve static frontend files
-app.use(express.static(path.join(__dirname, '../client'), { dotfiles: 'ignore', index: 'index.html' }));
-
-// Unknown addresses: JSON for the API, the sign-in page for everything else
+// Unknown addresses. A mistyped page goes to the start page; missing files and hidden names such as /.env are errors.
 app.use((req, res) => {
-    if (/^\/(auth|api|admin)(\/|$)/.test(req.path) || req.method !== 'GET') return res.status(404).json({ error: 'Not found' });
-    if (path.extname(req.path)) return res.status(404).type('txt').send('Not found');
-    res.sendFile(path.join(__dirname, '../client/index.html'));
+    if (/^\/(auth|api|admin)(\/|$)/i.test(req.path) || !['GET', 'HEAD'].includes(req.method)) return res.status(404).json({ error: 'Not found' });
+    if (path.extname(req.path) || /\/\.|%2e/i.test(req.path)) return res.status(404).type('txt').send('Not found');
+    res.redirect('/');
 });
 
 // Last-resort error handler: never leak stack traces to clients
