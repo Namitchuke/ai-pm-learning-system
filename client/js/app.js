@@ -51,6 +51,9 @@
         } else if (r.status === 401) {
             status('Not saved', true);
             location.replace('/?error=signed_out');
+        } else if (r.status === 400 || r.status === 413) {
+            // Sending the same thing again cannot work. The next change tries once more.
+            status('Not saved. Download a backup from the menu, then reload the page', true);
         } else {
             status('Not saved yet. Trying again', true);
             timer = setTimeout(flush, 8000);
@@ -127,6 +130,15 @@
         if (!g || !g.intro) return '';
         return `<p>${esc(g.intro)}</p><ul class="ideas">${(g.keyIdeas || []).map(k => `<li>${esc(k)}</li>`).join('')}</ul>
             ${g.doneWhen ? `<p class="done-when"><b>By the end of the week:</b> ${esc(g.doneWhen)}</p>` : ''}`;
+    }
+    /** A fold with the meaning of every glossary term that comes up in these texts. */
+    const TERMS = GLOSSARY.map(([term, meaning, find]) => {
+        const words = find || term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?';
+        return { term, meaning, find: new RegExp(`(^|[^A-Za-z0-9])(${words})(?![A-Za-z0-9])`, /^[A-Z]{2,}/.test(term) ? '' : 'i') };
+    });
+    function wordsUsed(...texts) {
+        const all = texts.flat().filter(Boolean).join('\n'), found = TERMS.filter(t => t.find.test(all));
+        return found.length ? `<details class="extra words"><summary>Words explained (${found.length})</summary><dl class="glossary">${found.map(t => `<div><dt>${esc(t.term)}</dt><dd>${esc(t.meaning)}</dd></div>`).join('')}</dl></details>` : '';
     }
     /** Same order every time for a question, but not always the author's order. */
     function shuffled(n, seed) {
@@ -247,6 +259,7 @@
             ${guide(week.guide)}
             ${first.length ? `<h3>Start with these</h3>${links(first)}` : ''}
             ${more.length ? `<details class="extra"><summary>If you have more time (${more.length})</summary>${links(more)}</details>` : ''}
+            ${week.guide ? wordsUsed(week.guide.intro, week.guide.keyIdeas, week.guide.doneWhen) : ''}
             <div class="step-end">${read ? '<p class="state">You have read this</p>' : `<button type="button" class="btn" id="readBtn" data-act="learned" data-w="${w}">I have read this</button>`}</div>
         </div></section>
 
@@ -258,6 +271,7 @@
             return `<li class="${done ? 'done' : ''}" id="task-${n}"><input type="checkbox" id="t-${key(n)}" data-change="task" data-key="${key(n)}"${done ? ' checked' : ''}>
                 <div><label for="t-${key(n)}">${esc(it.text)}</label>${done ? '' : `<p>${esc(it.detail)}</p><p class="done-when"><b>Done when:</b> ${esc(it.done_when)}</p>`}</div></li>`;
         }).join('')}</ul>
+            ${wordsUsed(week.items.flatMap(it => [it.text, it.detail, it.done_when]))}
         </div></section>
 
         ${quiz.length ? `<section class="step" id="stepCheck"><div class="num" aria-hidden="true">3</div><div class="step-body">
@@ -347,6 +361,7 @@
                 <div class="btns">${helps.map(([k, label], n) => `<button type="button" class="btn" id="h-${id}-${k}" data-act="help" data-key="${esc(key)}" data-k="${k}" aria-expanded="${opened.has(key + k)}">${n + 1}. ${label}</button>`).join('')}
                 ${video ? `<a class="btn" href="${esc(video)}" target="_blank" rel="noopener noreferrer">Watch a walkthrough</a>` : ''}</div>
                 ${helps.filter(([k]) => opened.has(key + k)).map(([, label, text]) => `<div class="answer"><h3>${label}</h3>${answerText(text)}</div>`).join('')}
+                ${wordsUsed(b.title(m), b.body && b.body(m), helps.filter(([k]) => opened.has(key + k)).map(h => h[2]))}
                 ${!helps.length && !video ? '<p>There is no written help for this one yet.</p>' : ''}
                 <button type="button" class="btn${done ? '' : ' primary'} mark-done" id="d-${id}" data-act="markDone" data-key="${esc(key)}">${done ? 'Mark as not done' : `Mark as ${b.verb}`}</button>
             </div>` : ''}</div></li>`;
@@ -419,12 +434,14 @@
 
     // ---------- Drawing ----------
     const DRAW = { week: viewWeek, interviews: () => viewBank('interviews'), cases: () => viewBank('cases'), skills: viewSkills, progress: viewProgress, library: viewLibrary };
+    /** A fold is known by where it is and what it says, because the number of folds on a page changes. */
+    const foldKey = d => { const box = d.closest('[id]'); return (view === 'week' ? shownWeek : '') + (box ? box.id : '') + d.querySelector('summary').textContent; };
     function render() {
         const focus = document.activeElement && document.activeElement.id;
-        const folds = [...document.querySelectorAll('#view details')].map(d => d.open);
+        const folds = new Map([...document.querySelectorAll('#view details')].map(d => [foldKey(d), d.open]));
         const tips = [...document.querySelectorAll('#view .tip[id]')].map(t => [t.id, t.hidden]);
         $('view').innerHTML = DRAW[view]();
-        document.querySelectorAll('#view details').forEach((d, i) => { if (i in folds) d.open = folds[i]; });
+        document.querySelectorAll('#view details').forEach(d => { if (folds.has(foldKey(d))) d.open = folds.get(foldKey(d)); });
         tips.forEach(([id, hidden]) => { const t = $(id); if (t) setTip(t, !hidden); });
         document.querySelectorAll('nav [data-view]').forEach(a => { if (a.dataset.view === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
         const el = focus && $(focus);

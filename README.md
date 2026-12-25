@@ -54,6 +54,7 @@ The learner and admin website is `server/` + `client/`: `npm install && npm star
 | `SESSION_SECRET` | yes | Keeps people logged in across restarts |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | Turns on "Continue with Google" |
 | `ADMIN_PASSWORD` | once | Password for a new admin, or replaces an admin's old default password at startup |
+| `ADMIN_EMAIL` | no | Email of the admin that `npm run seed` creates |
 | `CONTACT_EMAIL` | no | Shown on the sign-in and privacy pages |
 
 - `GET /api/ping` is a health check that does not touch the database.
@@ -62,6 +63,7 @@ The learner and admin website is `server/` + `client/`: `npm install && npm star
 - `npm test` also checks the curriculum. Without `TEST_MONGODB_URI` it runs only those checks.
 - In-app explanations (tips, question types, word list) are in `client/js/tips.js`.
 - `client/js/state.js` defines what can be saved for a learner. The browser and the API share it.
+- Admin sign-in lasts 12 hours, and admin passwords need at least 12 characters.
 - `npm run promote-admin <email>` makes someone an admin. After that, use the admin page.
 - Tests: `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test`
 
