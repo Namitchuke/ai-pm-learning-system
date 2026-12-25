@@ -216,7 +216,7 @@
     }
     function nextCard(w) {
         const [text, button] = nextUp(w), steps = progressOf(w), cur = steps.findIndex(x => x.done < x.all);
-        return `<section class="next" id="nextCard"><div class="next-row"><div><h2 class="note">Your next step</h2><p class="next-text">${esc(text)}</p></div>${button}</div>
+        return `<section class="next" id="nextCard"><div class="next-row"><div><h2 class="note">Your next step</h2><p class="next-text"><span>${esc(text)}</span></p></div>${button}</div>
             <ol class="stepper">${steps.map((x, n) => `<li class="${x.done >= x.all ? 'done' : n === cur ? 'cur' : ''}"><button type="button" data-act="jump" data-to="${x.id}"><b>${n + 1}. ${x.name}</b>
                 <span>${x.id === 'stepLearn' ? (x.done ? 'Read' : 'Not read yet') : `${x.done} of ${x.all} done`}</span></button></li>`).join('')}</ol></section>`;
     }
@@ -362,7 +362,7 @@
                 ${on ? skillQuiz(s, openSkill.lv) : ''}</li>`;
         }).join('')}</ul>`;
         return `${heading('h1', 'Skills', 'skills', `<span class="note push">${SKILLS().reduce((n, s) => n + levelsOf(s.id).filter(lv => S.skillLevels[levelKey(s.id, lv)]).length, 0)} levels passed</span>`)}
-            ${next ? `<section class="next"><div class="next-row"><div><h2 class="note">Suggested next</h2><p class="next-text">${esc(nextName)}, ${LEVEL_NAMES[next.lv]}</p><p class="note">4 questions, about 3 minutes</p></div><button type="button" class="btn primary" data-act="openSkill" data-id="${next.id}" data-lv="${next.lv}">Start</button></div></section>` : ''}
+            ${next ? `<section class="next"><div class="next-row"><div><h2 class="note">Suggested next</h2><p class="next-text"><span>${esc(nextName)}, ${LEVEL_NAMES[next.lv]}</span></p><p class="note">4 questions, about 3 minutes</p></div><button type="button" class="btn primary" data-act="openSkill" data-id="${next.id}" data-lv="${next.lv}">Start</button></div></section>` : ''}
             ${group('Product skills', CORE_SKILLS)}${group('AI skills', AI_SKILLS)}
             <section>${heading('h2', 'Portfolio', 'portfolio')}<ul class="tasks">${ARTIFACTS.map(a => `<li class="${S.artifacts[a.key] ? 'done' : ''}"><input type="checkbox" id="a-${a.key}" data-change="artifact" data-key="${a.key}"${S.artifacts[a.key] ? ' checked' : ''}><div><label for="a-${a.key}">${esc(a.label)}</label><p>${esc(ARTIFACT_NOTES[a.key] || '')}</p></div></li>`).join('')}</ul></section>
             <section>${heading('h2', 'Warm-up questions', 'warmup')}${INTERVIEW_BANK.map(q => `<details class="fold"><summary>${esc(q.q)} <span class="note">${esc(q.cat)}</span></summary><p>${esc(q.hint)}</p></details>`).join('')}</section>

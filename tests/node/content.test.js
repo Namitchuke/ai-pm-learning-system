@@ -42,7 +42,8 @@ test('links are https and nothing names a model version or price that will go ou
     for (const w of weeks) for (const r of w.resources) assert.match(r.url, /^https:\/\/[^\s]+$/, r.title);
     assert.doesNotMatch(everything, /GPT-\d|Claude \d|Llama \d|Gemini \d|Dunzo|Uber Pass|—/);
 });
-test('the sign-in page states the real number of questions', () => {
+test('the sign-in page states the real number of questions and the real phases', () => {
     const page = fs.readFileSync(path.join(__dirname, '../../client/index.html'), 'utf8');
     assert.ok(page.includes(`${d.MOCK_INTERVIEWS.length} interview questions and ${d.MOCK_CASES.length} case studies`));
+    for (const p of d.PHASES) assert.ok(page.includes(`<td>${p.name}</td>`), p.name);
 });
